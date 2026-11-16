@@ -119,6 +119,8 @@
 .tbl th:first-child, .tbl td:first-child { text-align: left; }
 .tbl th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .tbl.compact th, .tbl.compact td { padding: 5px 8px; font-size: 13px; }
+.tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); white-space: nowrap; }
+.tag.clear { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 700; }
 .tbl tr.base td { font-weight: 700; background: var(--bg); }
 .tbl.board tbody tr { cursor: pointer; }
 .tbl.board tbody tr:hover { background: var(--bg); }
@@ -137,11 +139,11 @@
 
 /* 신호 */
 .sig { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.sig-strong-buy { background: color-mix(in srgb, var(--up) 22%, transparent); color: var(--up); }
-.sig-buy { background: color-mix(in srgb, var(--up) 11%, transparent); color: var(--up); }
-.sig-hold { background: var(--bg); color: var(--muted); }
-.sig-reduce { background: color-mix(in srgb, var(--down) 11%, transparent); color: var(--down); }
-.sig-sell { background: color-mix(in srgb, var(--down) 22%, transparent); color: var(--down); }
+.sig-strong-up { background: color-mix(in srgb, var(--up) 22%, transparent); color: var(--up); }
+.sig-up { background: color-mix(in srgb, var(--up) 11%, transparent); color: var(--up); }
+.sig-flat { background: var(--bg); color: var(--muted); }
+.sig-down { background: color-mix(in srgb, var(--down) 11%, transparent); color: var(--down); }
+.sig-strong-down { background: color-mix(in srgb, var(--down) 22%, transparent); color: var(--down); }
 .counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .count { border-radius: 10px; padding: 10px 12px; }
 .count small { display: block; font-weight: 600; }

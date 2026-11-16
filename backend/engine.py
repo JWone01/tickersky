@@ -86,6 +86,10 @@ def index_series(score):
 # ---------------------------------------------------------------- 검증
 
 def backtest(idx, kospi):
+    """구간별 이후 수익률. 'clear'는 기준선과의 20일 차이가 우연으로 보기 어려운지(약 2 표준오차 이상).
+
+    20일 수익률 구간은 서로 겹치므로, 독립 표본 수를 '일수 ÷ 20'으로 보수적으로 잡는다.
+    """
     df = idx.join(kospi.rename("k"))
     for h in HORIZONS:
         df[f"f{h}"] = df["k"].shift(-h) / df["k"] - 1
@@ -97,7 +101,18 @@ def backtest(idx, kospi):
             row[f"avg{h}"] = float(r.mean() * 100) if len(r) else None
         r20 = g["f20"].dropna()
         row["win20"] = float((r20 > 0).mean() * 100) if len(r20) else None
+        row["sd20"] = float(r20.std() * 100) if len(r20) > 1 else None
+        row["n_eff"] = round(len(r20) / 20, 1)
         rows.append(row)
+    base = rows[-1]
+    for row in rows[:-1]:
+        if row["sd20"] and row["n_eff"] >= 1:
+            se = row["sd20"] / np.sqrt(row["n_eff"])
+            row["excess20"] = row["avg20"] - base["avg20"]
+            row["clear"] = bool(abs(row["excess20"]) >= 2 * se)
+        else:
+            row["excess20"], row["clear"] = None, False
+    base["excess20"], base["clear"] = 0.0, None
     return rows
 
 
@@ -129,19 +144,12 @@ def analogs(score, kospi, n=10, horizon=60, gap=20):
 
 
 def house_view(score_today, bt):
-    """현재 구간의 과거 20일 수익률이 기준선보다 얼마나 좋았는지로 입장을 정한다."""
+    """현재 구간이 과거에 기준선과 뚜렷하게 달랐는지. 매매 판단은 하지 않는다."""
     band = band_of(score_today)
     row = next(r for r in bt if r["band"] == band)
     base = bt[-1]
-    excess = (row["avg20"] or 0) - (base["avg20"] or 0)
-    if excess >= 1.0:
-        stance, tone = "비중 확대", "up"
-    elif excess <= -1.0:
-        stance, tone = "비중 축소", "down"
-    else:
-        stance, tone = "중립", "flat"
-    return {"stance": stance, "tone": tone, "band": band, "band_stats": row,
-            "base_stats": base, "excess20": round(excess, 2)}
+    return {"band": band, "band_stats": row, "base_stats": base,
+            "excess20": round(row["excess20"] or 0, 2), "clear": row["clear"]}
 
 
 # ---------------------------------------------------------------- 종목 신호
@@ -194,10 +202,14 @@ def stock_signals(prices, names, kospi):
     return df.reset_index()
 
 
+TREND_LABELS = ["강한 상승세", "상승세", "횡보", "약세", "강한 약세"]
+
+
 def _signal(r):
+    """종목 점수를 추세 묘사 라벨로 바꾼다. 매수·매도 권유가 아니다."""
     s = r.score
-    sig = ("강력 매수" if s >= 80 else "매수" if s >= 65 else "보유" if s >= 45
-           else "비중 축소" if s >= 30 else "매도")
+    sig = ("강한 상승세" if s >= 80 else "상승세" if s >= 65 else "횡보" if s >= 45
+           else "약세" if s >= 30 else "강한 약세")
     why = []
     if r.trend == 100:
         why.append("꾸준히 오르는 상승 추세예요")
@@ -211,14 +223,12 @@ def _signal(r):
     rank = f"상위 {top:.0f}%" if top <= 50 else f"하위 {r.mom_rank:.0f}%"
     why.append(f"최근 6개월 {r.mom6:+.1f}%로, 분석 종목 중 {rank}예요")
     why.append(f"최근 3개월 코스피보다 {abs(r.rs3):.1f}% {'더 올랐어요' if r.rs3 > 0 else '부진했어요'}")
-    if r.rsi >= 75 and sig in ("강력 매수", "매수"):
-        sig = "보유"
-        why.insert(0, "단기간 너무 많이 올랐어요. 새로 사려면 쉬어갈 때를 기다리세요")
-    elif r.rsi <= 30 and r.close > r.ma120 and sig in ("보유", "비중 축소"):
-        sig = "매수"
-        why.insert(0, "오르는 흐름 속에 잠깐 많이 빠졌어요. 나눠서 사볼 만한 구간이에요")
+    if r.rsi >= 75:
+        why.insert(0, "최근 짧은 기간에 빠르게 올랐어요")
+    elif r.rsi <= 30:
+        why.insert(0, "최근 짧은 기간에 빠르게 내렸어요")
     if r.vol_rank >= 85:
-        why.append("주가가 크게 출렁이는 종목이에요. 조금만 담는 게 좋아요")
+        why.append("다른 종목보다 주가가 크게 출렁이는 편이에요")
     if r.from_high > -5:
         why.append("1년 중 가장 높은 가격 근처예요")
     elif r.from_high < -35:

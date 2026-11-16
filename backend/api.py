@@ -137,15 +137,25 @@ def briefing(score, hv, comps):
     chg = (k.iloc[-1] / k.iloc[-2] - 1) * 100
     b, base = hv["band_stats"], hv["base_stats"]
     move = f"{abs(chg):.1f}% {'올랐어요' if chg > 0 else '내렸어요' if chg < 0 else '그대로예요'}"
-    diff = hv["excess20"]
-    vs = "평소보다 좋았어요" if diff >= 0.3 else "평소보다 약했어요" if diff <= -0.3 else "평소와 비슷했어요"
+    if hv["clear"]:
+        vs = f"평소(+{base['avg20']:.1f}%)보다 뚜렷하게 {'높았어요' if hv['excess20'] > 0 else '낮았어요'}"
+    else:
+        vs = f"평소(+{base['avg20']:.1f}%)와 뚜렷한 차이는 없었어요"
     a = S.analogs
     up = sum(1 for x in a if x["fwd20"] > 0)
+    base_up = base["win20"] / 100
+    # 10개 표본의 오차(약 ±16%p)를 감안해, 평소 상승 비율과 20%p 넘게 차이 날 때만 '다르다'고 말한다.
+    if abs(up / len(a) - base_up) < 0.2:
+        analog = (f"지금과 비슷했던 과거 {len(a)}번 중 {up}번은 한 달 뒤 코스피가 올랐어요. "
+                  f"평소에도 {base_up * 100:.0f}%는 오르기 때문에 특별한 신호로 보긴 어려워요.")
+    else:
+        analog = (f"지금과 비슷했던 과거 {len(a)}번 중 {up}번은 한 달 뒤 코스피가 올랐어요. "
+                  f"평소({base_up * 100:.0f}%)보다 {'자주' if up / len(a) > base_up else '드물게'} 올랐지만, 사례가 적어 참고만 하세요.")
     return [
         f"오늘 코스피는 {k.iloc[-1]:,.0f}으로 어제보다 {move}.",
         f"시장 분위기는 100점 만점에 {score:.0f}점, '{hv['band']}' 상태예요.",
-        f"과거 '{hv['band']}' 상태였을 때 한 달 뒤 코스피는 평균 {b['avg20']:+.1f}% 움직여 {vs}.",
-        f"지금과 가장 비슷했던 과거 {len(a)}번 중 {up}번은 한 달 뒤 코스피가 올랐어요.",
+        f"과거 '{hv['band']}' 상태였을 때 한 달 뒤 코스피는 평균 {b['avg20']:+.1f}% 움직여, {vs}.",
+        analog,
     ]
 
 
@@ -249,8 +259,8 @@ def picks():
                  **{k: r(getattr(x, k)) for k in ("per", "pbr", "div") if hasattr(x, k)}}
                 for x in df.itertuples()]
 
-    buys = s[s["signal"].isin(["강력 매수", "매수"])].sort_values("score", ascending=False)
-    sells = s[s["signal"].isin(["매도", "비중 축소"])].sort_values("score")
+    buys = s[s["signal"].isin(["강한 상승세", "상승세"])].sort_values("score", ascending=False)
+    sells = s[s["signal"].isin(["강한 약세", "약세"])].sort_values("score")
     hot = s[(s["rsi"] >= 75)].sort_values("rsi", ascending=False)
     counts = s["signal"].value_counts().to_dict()
     return {"asof": S.idx.index[-1].strftime("%Y-%m-%d"), "universe": len(s),

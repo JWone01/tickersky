@@ -5,7 +5,7 @@ import { BANDS, SIGNAL_CLASS, bandOf, num, pct, tone, useApi } from './lib.js'
 
 const TABS = [
   { key: 'dash', label: '오늘의 시장' },
-  { key: 'picks', label: '종목 추천' },
+  { key: 'picks', label: '종목 흐름' },
   { key: 'board', label: '시세' },
   { key: 'backtest', label: '과거 검증' },
 ]
@@ -90,7 +90,7 @@ export default function App() {
       {stock && <StockModal code={stock} onClose={() => setStock(null)} />}
 
       <footer className="foot">
-        한국거래소(KRX) 데이터를 바탕으로 한 참고 정보이며, 투자 권유가 아닙니다.
+        시장 상황을 설명하는 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다. 시세 출처: 한국거래소(KRX) 공개 데이터.
       </footer>
     </div>
   )
@@ -226,7 +226,8 @@ function Dashboard() {
               {up != null && (
                 <p className="lead">
                   비슷한 분위기였던 과거 {an.data.items.length}번 중 <b className="up">{up}번</b>은 한 달 뒤 코스피가 올랐고,{' '}
-                  <b className="down">{an.data.items.length - up}번</b>은 내렸어요.
+                  <b className="down">{an.data.items.length - up}번</b>은 내렸어요.{' '}
+                  <span className="muted">평소에도 한 달 뒤 오른 비율이 {d.house_view.base_stats.win20.toFixed(0)}%라, 사례가 적은 만큼 참고만 해 주세요.</span>
                 </p>
               )}
               <Loading state={an}>
@@ -289,7 +290,7 @@ function Backtest() {
         return (
           <div className="grid">
             <section className="card wide">
-              <h2>분위기 점수, 믿을 만할까요?</h2>
+              <h2>분위기 점수, 앞날과 관계가 있었을까요?</h2>
               <p className="note">
                 {d.start.slice(0, 4)}년부터 지금까지 매일의 분위기를 다섯 단계로 나누고, 그 뒤 한 달 동안 코스피가 평균 얼마나 움직였는지 정리했어요.
               </p>
@@ -315,21 +316,27 @@ function Backtest() {
               <div className="scroll">
                 <table className="tbl">
                   <thead>
-                    <tr><th>분위기</th><th>일주일 뒤</th><th>한 달 뒤</th><th>석 달 뒤</th><th>한 달 뒤 오른 확률</th></tr>
+                    <tr><th>분위기</th><th>일수</th><th>일주일 뒤</th><th>한 달 뒤</th><th>석 달 뒤</th><th>한 달 뒤 오른 확률</th><th>평소와 차이</th></tr>
                   </thead>
                   <tbody>
                     {[...bands, base].map((r) => (
                       <tr key={r.band} className={r === base ? 'base' : ''}>
                         <td>{r === base ? '평소 (전체 평균)' : r.band}</td>
+                        <td>{num(r.days)}일</td>
                         <td className={tone(r.avg5)}>{pct(r.avg5, 1)}</td>
                         <td className={tone(r.avg20)}>{pct(r.avg20, 1)}</td>
                         <td className={tone(r.avg60)}>{pct(r.avg60, 1)}</td>
                         <td>{r.win20.toFixed(0)}%</td>
+                        <td>{r === base ? '–' : <span className={`tag ${r.clear ? 'clear' : ''}`}>{r.clear ? '뚜렷함' : '우연 범위'}</span>}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              <p className="note">
+                <b>우연 범위</b>: 평소와 차이가 있긴 하지만, 같은 크기의 차이가 우연히도 충분히 생길 수 있다는 뜻이에요.
+                {bands.every((r) => !r.clear) && ' 지금까지는 어느 분위기 구간도 평소와 뚜렷하게 다르지 않았어요. 점수는 앞날을 맞히는 도구가 아니라 지금 분위기를 요약하는 도구로 봐 주세요.'}
+              </p>
               <p className="note">과거 성과가 앞으로의 결과를 보장하지는 않아요.</p>
             </section>
           </div>
@@ -339,7 +346,7 @@ function Backtest() {
   )
 }
 
-/* ------------------------------------------------------------ 종목 추천 */
+/* ------------------------------------------------------------ 종목 흐름 */
 
 function Picks({ onOpen }) {
   const p = useApi('/api/picks')
@@ -348,17 +355,17 @@ function Picks({ onOpen }) {
       {(d) => (
         <div className="grid">
           <section className="card wide">
-            <h2>오늘의 종목 신호 <small>시가총액·거래대금 상위 {d.universe}종목 기준</small></h2>
+            <h2>종목별 주가 흐름 <small>시가총액 상위 {d.universe}종목 기준</small></h2>
             <div className="counts">
               {Object.keys(SIGNAL_CLASS).map((k) => (
                 <div key={k} className={`count ${SIGNAL_CLASS[k]}`}><small>{k}</small><b>{d.counts[k] ?? 0}</b></div>
               ))}
             </div>
-            <p className="note">상승 추세가 이어지고, 시장보다 강하게 움직이는 종목일수록 높은 점수를 받아요. 종목을 누르면 자세히 볼 수 있어요.</p>
+            <p className="note">최근 주가가 얼마나 꾸준히, 시장보다 강하게 움직였는지를 다섯 단계로 나눴어요. 지나간 흐름을 보여줄 뿐 앞으로의 주가를 예측하거나 매매를 권하지 않아요.</p>
           </section>
-          <PickList title="사볼 만한 종목" rows={d.buys} onOpen={onOpen} />
-          <PickList title="조심할 종목" rows={d.sells} onOpen={onOpen} />
-          {d.overheated.length > 0 && <PickList title="단기간 너무 오른 종목" rows={d.overheated} onOpen={onOpen} />}
+          <PickList title="흐름이 강한 종목" rows={d.buys} onOpen={onOpen} />
+          <PickList title="흐름이 약한 종목" rows={d.sells} onOpen={onOpen} />
+          {d.overheated.length > 0 && <PickList title="최근 빠르게 오른 종목" rows={d.overheated} onOpen={onOpen} />}
         </div>
       )}
     </Loading>
@@ -407,7 +414,7 @@ function Board({ onOpen }) {
 
   const cols = [
     ['name', '종목'], ['close', '현재가'], ['change_pct', '오늘'], ['amount', '거래대금(억)'],
-    ['marcap', '시가총액(조)'], ['signal', '신호'],
+    ['marcap', '시가총액(조)'], ['signal', '흐름'],
   ]
   const toggle = (key) => setSort((s) => ({ key, dir: s.key === key ? -s.dir : -1 }))
 
@@ -513,11 +520,11 @@ function StockModal({ code, onClose }) {
                     <dt>최근 6개월</dt><dd className={tone(d.signal.mom6)}>{pct(d.signal.mom6, 1)}</dd>
                     <dt>1년 최고가 대비</dt><dd className={tone(d.signal.from_high)}>{pct(d.signal.from_high, 1)}</dd>
                   </dl>
-                  <h3>이렇게 판단했어요</h3>
+                  <h3>최근 흐름</h3>
                   <ul className="brief">{d.signal.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
                 </>
               ) : (
-                <p className="note">이 종목은 신호를 계산하는 대상(시가총액·거래대금 상위 종목)에 들어 있지 않아요.</p>
+                <p className="note">이 종목은 흐름을 계산하는 대상(시가총액 상위 종목)에 들어 있지 않아요.</p>
               )}
             </>
           )}

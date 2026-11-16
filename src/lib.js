@@ -45,9 +45,9 @@ export const BANDS = [
 export const bandOf = (score) => BANDS.find((b) => score < b.to) ?? BANDS[BANDS.length - 1]
 
 export const SIGNAL_CLASS = {
-  '강력 매수': 'sig-strong-buy',
-  매수: 'sig-buy',
-  보유: 'sig-hold',
-  '비중 축소': 'sig-reduce',
-  매도: 'sig-sell',
+  '강한 상승세': 'sig-strong-up',
+  상승세: 'sig-up',
+  횡보: 'sig-flat',
+  약세: 'sig-down',
+  '강한 약세': 'sig-strong-down',
 }
