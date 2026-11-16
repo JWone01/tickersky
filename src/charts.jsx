@@ -247,3 +247,121 @@ export function CandleChart({ dates, ohlc, ma, days = 120 }) {
     </div>
   )
 }
+
+/* ---------------------------------------------------------------- 선 그림 차트 (특징 카드용)
+ * 참고 영상 2에서 잰 색: 선 #837775(어두운 카드) / #5f574f(크림 카드), 강조 #ed836a.
+ * 색은 CSS 변수 --fc-line, --fc-accent로 받아 카드 상태(기본/선택)에 따라 바뀐다. */
+
+const LINE = 'var(--fc-line)'
+const ACC = 'var(--fc-accent)'
+
+/** 입체 막대: 값(0~100)마다 막대 하나, 가장 높은 막대 윗면을 강조색으로 */
+export function IsoBars({ values, labels }) {
+  const n = values.length, W = 220, base = 104, dx = 9, dy = -6
+  const step = (W - 40) / n, w = Math.min(24, step - 10)
+  const top = values.indexOf(Math.max(...values))
+  return (
+    <svg viewBox={`0 0 ${W} 132`} className="fchart" aria-hidden="true">
+      <line x1="10" x2={W - 6} y1={base + 0.5} y2={base + 0.5} stroke={LINE} strokeDasharray="1 4" />
+      {values.map((v, i) => {
+        const x = 18 + i * step, h = 6 + (v / 100) * 70, y = base - h
+        const hot = i === top
+        return (
+          <g key={i} className="isobar" style={{ '--h': h }}>
+            <path d={`M${x},${y} L${x + dx},${y + dy} L${x + w + dx},${y + dy} L${x + w},${y} Z`}
+              fill={hot ? ACC : 'none'} stroke={hot ? ACC : LINE} />
+            <path d={`M${x + w},${y} L${x + w + dx},${y + dy} L${x + w + dx},${base + dy} L${x + w},${base} Z`}
+              fill="none" stroke={LINE} />
+            <rect x={x} y={y} width={w} height={h} fill="none" stroke={hot ? ACC : LINE} />
+            {hot && <circle cx={x + w / 2 + dx / 2} cy={y - 12} r="4.5" fill={ACC} />}
+            <text x={x + w / 2} y={base + 16} textAnchor="middle" className="fc-label">{labels[i]}</text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+/** 입체 파이: 점수만큼의 조각을 강조색으로 띄워 올린다 */
+export function IsoPie({ score }) {
+  const cx = 110, cy = 62, rx = 74, ry = 28, depth = 10
+  const p = (a, ox = 0, oy = 0) => [cx + ox + rx * Math.cos(a), cy + oy + ry * Math.sin(a)]
+  const a0 = -Math.PI / 2, a1 = a0 + (Math.max(1, Math.min(99.5, score)) / 100) * Math.PI * 2
+  const mid = (a0 + a1) / 2, ox = Math.cos(mid) * 10, oy = Math.sin(mid) * 4 - 6
+  const large = a1 - a0 > Math.PI ? 1 : 0
+  const sector = (oyy) => {
+    const [x0, y0] = p(a0, ox, oy + oyy), [x1, y1] = p(a1, ox, oy + oyy)
+    return `M${cx + ox},${cy + oy + oyy} L${x0},${y0} A${rx},${ry} 0 ${large} 1 ${x1},${y1} Z`
+  }
+  const spokes = [0, 1, 2, 3, 4, 5].map((k) => a0 + (k / 6) * Math.PI * 2)
+  return (
+    <svg viewBox="0 0 220 132" className="fchart" aria-hidden="true">
+      <ellipse cx={cx} cy={cy + depth + 22} rx={rx + 16} ry={ry + 8} fill="none" stroke={LINE} strokeDasharray="1 4" />
+      <ellipse cx={cx} cy={cy + depth} rx={rx} ry={ry} fill="none" stroke={LINE} />
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke={LINE} />
+      <line x1={cx - rx} x2={cx - rx} y1={cy} y2={cy + depth} stroke={LINE} />
+      <line x1={cx + rx} x2={cx + rx} y1={cy} y2={cy + depth} stroke={LINE} />
+      {spokes.map((a, i) => { const [x, y] = p(a); return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke={LINE} /> })}
+      <path d={sector(depth)} fill={ACC} opacity="0.55" className="pie-slice" />
+      <path d={sector(0)} fill={ACC} stroke={ACC} className="pie-slice" />
+    </svg>
+  )
+}
+
+/** 해시계 다이얼: 기둥 꼭대기에서 점수 방향으로 빛줄기를 비춘다 (왼쪽 0 → 오른쪽 100) */
+export function DialCone({ score }) {
+  const cx = 110, cy = 104, rx = 82, ry = 22, topY = 34
+  const th = Math.PI - (Math.max(0, Math.min(100, score)) / 100) * Math.PI // 위쪽 반원 기준 각도
+  const pt = (a, k = 1) => [cx + rx * k * Math.cos(a), cy - ry * k * Math.sin(a)]
+  const [l1x, l1y] = pt(th + 0.18), [l2x, l2y] = pt(th - 0.18)
+  const ticks = Array.from({ length: 36 }, (_, i) => (i / 36) * Math.PI * 2)
+  return (
+    <svg viewBox="0 0 220 132" className="fchart" aria-hidden="true">
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke={LINE} />
+      <ellipse cx={cx} cy={cy} rx={rx * 0.72} ry={ry * 0.72} fill="none" stroke={LINE} strokeDasharray="1 3" />
+      {ticks.map((a, i) => {
+        const [x1, y1] = [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]
+        const [x2, y2] = [cx + rx * 0.86 * Math.cos(a), cy + ry * 0.86 * Math.sin(a)]
+        return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={LINE} />
+      })}
+      <polygon points={`${cx},${topY + 10} ${l1x},${l1y} ${l2x},${l2y}`} fill={ACC} opacity="0.35" className="cone" />
+      <rect x={cx - 7} y={topY + 8} width="14" height={cy - topY - 8} fill="var(--fc-bg)" stroke={LINE} />
+      <polygon points={`${cx - 9},${topY + 10} ${cx},${topY - 4} ${cx + 9},${topY + 10}`} fill="var(--fc-bg)" stroke={LINE} />
+      <rect x={cx - 7} y={topY + 10} width="14" height="9" fill={ACC} />
+      <circle cx={(l1x + l2x) / 2} cy={(l1y + l2y) / 2} r="3.5" fill={ACC} />
+    </svg>
+  )
+}
+
+/** 눈금 게이지: 0~100 반원 눈금 51개, 현재 점수까지 구간 색으로 채운다 */
+export function TickGauge({ score }) {
+  const cx = 130, cy = 128, R = 104, r = 84, N = 51
+  const k = Math.round((Math.max(0, Math.min(100, score)) / 100) * (N - 1))
+  const a = (i) => Math.PI - (i / (N - 1)) * Math.PI
+  const needle = a(k)
+  return (
+    <svg viewBox="0 0 260 150" className="tickgauge" role="img" aria-label={`시장 분위기 ${Math.round(score)}점`}>
+      {Array.from({ length: N }, (_, i) => {
+        const long = i % 10 === 0
+        const r1 = long ? r - 8 : r
+        const on = i <= k
+        return (
+          <line key={i}
+            x1={cx + R * Math.cos(a(i))} y1={cy - R * Math.sin(a(i))}
+            x2={cx + r1 * Math.cos(a(i))} y2={cy - r1 * Math.sin(a(i))}
+            stroke={on ? bandOf((i / (N - 1)) * 100).color : LINE} strokeWidth={long ? 2.4 : 1.6}
+            strokeLinecap="round" className="tick" style={{ animationDelay: `${i * 10}ms` }} />
+        )
+      })}
+      {[0, 50, 100].map((v) => {
+        const ang = Math.PI - (v / 100) * Math.PI
+        return <text key={v} x={cx + (R + 12) * Math.cos(ang)} y={cy - (R + 12) * Math.sin(ang) + 4}
+          textAnchor="middle" className="fc-label">{v}</text>
+      })}
+      <line x1={cx} y1={cy} x2={cx + (r - 14) * Math.cos(needle)} y2={cy - (r - 14) * Math.sin(needle)}
+        stroke={ACC} strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r="5" fill={ACC} />
+      <circle cx={cx + R * Math.cos(needle)} cy={cy - R * Math.sin(needle)} r="4.5" fill={ACC} />
+    </svg>
+  )
+}

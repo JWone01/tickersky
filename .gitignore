@@ -17,3 +17,6 @@ __pycache__/
 
 # 생성 데이터 (python -m backend.pipeline 으로 재생성)
 data/*.db
+
+# 참고용 영상·이미지 (커밋하지 않음)
+ref/

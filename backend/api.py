@@ -99,6 +99,10 @@ def overview():
     counts = listing["change_code"].value_counts()
     breadth = {"up": int(counts.get(1, 0)), "flat": int(counts.get(3, 0)), "down": int(counts.get(2, 0))}
     breadth["up_pct"] = r(breadth["up"] / max(1, breadth["up"] + breadth["down"]) * 100)
+    breadth_by = {"ALL": {k: breadth[k] for k in ("up", "flat", "down")}}
+    for mk in ("KOSPI", "KOSDAQ"):
+        cc = listing.loc[listing["market"] == mk, "change_code"].value_counts()
+        breadth_by[mk] = {"up": int(cc.get(1, 0)), "flat": int(cc.get(3, 0)), "down": int(cc.get(2, 0))}
 
     kospi = listing[listing["market"] == "KOSPI"]
     top10 = kospi.nlargest(10, "marcap")
@@ -133,6 +137,7 @@ def overview():
         "house_view": hv,
         "components": comps,
         "breadth": breadth,
+        "breadth_by": breadth_by,
         "concentration": {"top10": r(top10["amount"].sum() / total * 100, 1), "parts": parts},
         "size_season": r(S.score["risk_appetite"].iloc[-1], 0),
         "flows": flows,
@@ -334,16 +339,19 @@ def _attract(s):
         "rank_of": int(s["rank_of"]), "history": hist,
         "fin": None if "fin_score" not in s.index else {
             "score": g("fin_score", 0), "roe": g("roe"), "per": g("per"), "pbr": g("pbr"),
-            "div": g("div"), "eps_growth": g("eps_growth")},
+            "div": g("div"), "eps_growth": g("eps_growth"),
+            "ranks": [g(k, 0) for k in ("r_per", "r_pbr", "r_roe", "r_growth", "r_div")]},
         "chart": {"score": g("chart_score", 0), "trend": g("trend", 0), "mom6": g("mom6"),
-                  "rs3": g("rs3"), "vol_ratio": g("vol_ratio", 2)},
+                  "rs3": g("rs3"), "vol_ratio": g("vol_ratio", 2),
+                  "ranks": [g(k, 0) for k in ("trend", "mom_rank", "rs_rank", "r_vol")]},
         "flow": None if "flow_score" not in s.index else {
             "score": g("flow_score", 0),
             "foreign_1d": r(s["foreign_1d"] / 1e8, 0) if pd.notna(s.get("foreign_1d")) else None,
             "inst_1d": r(s["inst_1d"] / 1e8, 0) if pd.notna(s.get("inst_1d")) else None,
             "foreign_20d": r(s["foreign_20d"] / 1e8, 0) if pd.notna(s.get("foreign_20d")) else None,
             "inst_20d": r(s["inst_20d"] / 1e8, 0) if pd.notna(s.get("inst_20d")) else None,
-            "flow_pct": g("flow_pct", 2)},
+            "flow_pct": g("flow_pct", 2),
+            "ranks": [g(k, 0) for k in ("r_foreign", "r_inst")]},
     }
 
 

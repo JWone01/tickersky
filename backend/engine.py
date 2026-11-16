@@ -267,9 +267,8 @@ def attractiveness(sig, fund=None, flows=None, marcap=None):
     """
     df = sig.set_index("code").copy() if "code" in sig.columns else sig.copy()
 
-    df["chart_score"] = pd.concat([
-        df["trend"], df["mom_rank"], df["rs_rank"], _rank(df["vol_ratio"]),
-    ], axis=1).mean(axis=1)
+    df["r_vol"] = _rank(df["vol_ratio"])
+    df["chart_score"] = df[["trend", "mom_rank", "rs_rank", "r_vol"]].mean(axis=1)
 
     parts = ["chart_score"]
     if fund is not None:
@@ -278,14 +277,12 @@ def attractiveness(sig, fund=None, flows=None, marcap=None):
         profit = (df["eps"] > 0) & (df["per"] > 0)
         df["roe"] = np.where(df["bps"] > 0, df["eps"] / df["bps"] * 100, np.nan)
         df["eps_growth"] = np.where(df["eps_1y"] > 0, (df["eps"] / df["eps_1y"] - 1) * 100, np.nan)
-        per_rank = _rank(df["per"].where(profit), higher_better=False).where(profit, 0)
-        df["fin_score"] = pd.concat([
-            per_rank,
-            _rank(df["pbr"].where(df["pbr"] > 0), higher_better=False),
-            _rank(df["roe"]),
-            _rank(df["eps_growth"]),
-            _rank(df["div"]),
-        ], axis=1).mean(axis=1)
+        df["r_per"] = _rank(df["per"].where(profit), higher_better=False).where(profit, 0)
+        df["r_pbr"] = _rank(df["pbr"].where(df["pbr"] > 0), higher_better=False)
+        df["r_roe"] = _rank(df["roe"])
+        df["r_growth"] = _rank(df["eps_growth"])
+        df["r_div"] = _rank(df["div"])
+        df["fin_score"] = df[["r_per", "r_pbr", "r_roe", "r_growth", "r_div"]].mean(axis=1)
         parts.append("fin_score")
 
     if flows is not None and marcap is not None:
@@ -294,9 +291,9 @@ def attractiveness(sig, fund=None, flows=None, marcap=None):
         for k in ("foreign_20d", "inst_20d", "foreign_1d", "inst_1d"):
             df[k] = fl[k] if k in fl.columns else np.nan
         df["flow_pct"] = (df["foreign_20d"].fillna(0) + df["inst_20d"].fillna(0)) / cap * 100
-        df["flow_score"] = pd.concat([
-            _rank(df["foreign_20d"] / cap), _rank(df["inst_20d"] / cap),
-        ], axis=1).mean(axis=1)
+        df["r_foreign"] = _rank(df["foreign_20d"] / cap)
+        df["r_inst"] = _rank(df["inst_20d"] / cap)
+        df["flow_score"] = df[["r_foreign", "r_inst"]].mean(axis=1)
         parts.append("flow_score")
 
     df["total_score"] = df[parts].mean(axis=1)

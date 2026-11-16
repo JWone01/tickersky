@@ -314,6 +314,121 @@
   .sd-price strong { font-size: 26px; }
 }
 
+/* ---------------------------------------------------------------- 특징 카드 (참고 영상 2) */
+.fcard {
+  --fc-bg: var(--fc-dark); --fc-line: var(--fc-line-dark);
+  background: var(--fc-bg); color: #f3f0eb; border: 0; border-radius: 14px; padding: 16px 16px 14px;
+  display: flex; flex-direction: column; gap: 10px; text-align: left; font: inherit; min-width: 0;
+  transition: background 0.35s var(--ease-out), color 0.35s var(--ease-out), transform 0.35s var(--ease-out);
+}
+button.fcard { cursor: pointer; }
+.fcard:hover, .fcard.on { --fc-bg: var(--fc-cream); --fc-line: var(--fc-line-cream); color: #1d1c1f; }
+button.fcard:hover { transform: translateY(-2px); }
+.fcard-head { display: flex; justify-content: space-between; align-items: baseline; }
+.fcard-head b { font-size: 15px; }
+.fcard-head small { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; opacity: 0.6; }
+.fcard-body { position: relative; display: block; padding: 12px 10px; }
+.br { position: absolute; width: 10px; height: 10px; border: 0 solid var(--fc-line); transition: border-color 0.35s; }
+.br.tl { top: 0; left: 0; border-top-width: 1.5px; border-left-width: 1.5px; }
+.br.tr { top: 0; right: 0; border-top-width: 1.5px; border-right-width: 1.5px; }
+.br.bl { bottom: 0; left: 0; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+.br.brr { bottom: 0; right: 0; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+.fchart { width: 100%; height: auto; display: block; }
+.fchart line, .fchart path, .fchart rect, .fchart ellipse, .fchart polygon { transition: stroke 0.35s, fill 0.35s; }
+.fc-label { fill: var(--fc-line); font-size: 9px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fcard-score { display: flex; align-items: baseline; gap: 2px; }
+.fcard-score b { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fcard-score small { opacity: 0.7; }
+.fcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 14px; }
+.att-rows { margin: 0 0 8px; display: flex; flex-direction: column; gap: 8px; }
+.att-rows div { display: flex; justify-content: space-between; gap: 10px; }
+.att-rows dt { color: var(--muted); }
+.att-rows dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* 공포·탐욕 게이지 카드 */
+.fhero { text-align: center; }
+.fhero .fcard-head { text-align: left; }
+.fhero .score strong { color: inherit; }
+.fhero .deltas small, .fhero .gauge-ends { color: inherit; opacity: 0.6; }
+.tickgauge { width: 100%; max-width: 300px; display: block; margin: 0 auto; }
+.tickgauge .tick { animation: tickin 0.5s var(--ease-out) both; }
+@keyframes tickin { from { opacity: 0; } }
+.isobar { animation: rise 0.9s var(--ease-out) both; transform-box: fill-box; transform-origin: bottom; }
+.isobar:nth-child(3) { animation-delay: 60ms; } .isobar:nth-child(4) { animation-delay: 120ms; }
+.isobar:nth-child(5) { animation-delay: 180ms; } .isobar:nth-child(6) { animation-delay: 240ms; }
+@keyframes rise { from { transform: scaleY(0); opacity: 0; } }
+.pie-slice { animation: lift 0.9s var(--ease-out) both; }
+@keyframes lift { from { transform: translateY(8px); opacity: 0; } }
+.cone { animation: glow 1s var(--ease-out) both; }
+@keyframes glow { from { opacity: 0; } }
+
+/* ---------------------------------------------------------------- 사용량 카드 방식 (참고 영상 1) */
+.shell { background: var(--shell); border-radius: 18px; padding: 4px; display: flex; flex-direction: column; min-width: 0; }
+.shell-card { background: var(--panel); border-radius: 15px; padding: 16px 16px 14px; border: 1px solid var(--line); }
+.shell-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px 8px; font-size: 13px; flex-wrap: wrap; }
+.foot-flows { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.foot-flows small { color: var(--muted); font-size: 11px; }
+.usage-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.usage-head b { display: block; font-size: 15px; }
+.usage-head small { color: var(--muted); font-size: 12px; }
+.usage-head .seg { margin: 0; }
+.usage-big { display: flex; align-items: baseline; gap: 6px; margin: 14px 0 10px; }
+.usage-big strong { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+.usage-big span { color: var(--muted); font-size: 13px; }
+.usage-big em { margin-left: auto; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stackbar { display: flex; gap: 3px; height: 10px; background: var(--track); border-radius: 5px; }
+.seg-part { position: relative; height: 100%; transition: width 1s var(--ease-out), opacity 0.2s; cursor: pointer; }
+.seg-part:first-child { border-radius: 5px 0 0 5px; }
+.seg-part:last-child { border-radius: 0 5px 5px 0; }
+.seg-part.dim { opacity: 0.35; }
+.tip {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 5;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px;
+  font-size: 12px; white-space: nowrap; box-shadow: 0 4px 14px rgb(0 0 0 / 12%); color: var(--text);
+  display: flex; gap: 6px; align-items: center; pointer-events: none;
+}
+.tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.legend-rows { list-style: none; margin: 12px 0 4px; padding: 0; }
+.legend-rows li {
+  display: grid; grid-template-columns: 10px 1fr auto 44px; gap: 10px; align-items: center;
+  padding: 5px 4px; border-radius: 6px; font-size: 14px; transition: opacity 0.2s, background 0.2s;
+}
+.legend-rows li:hover { background: var(--bg); }
+.legend-rows li.dim { opacity: 0.35; }
+.legend-rows i { width: 9px; height: 9px; border-radius: 2px; }
+.legend-rows b { font-variant-numeric: tabular-nums; }
+.legend-rows em { font-style: normal; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.perday-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin: 12px 0 6px; }
+.perday-head b { color: var(--text); }
+.daybars { display: flex; align-items: flex-end; gap: 3px; height: 52px; }
+.daybar {
+  position: relative; flex: 1; background: var(--daybar); border-radius: 2px 2px 0 0;
+  transition: height 1s var(--ease-out), background 0.15s; cursor: pointer;
+}
+.daybar.today { background: color-mix(in srgb, var(--accent) 55%, var(--daybar)); }
+.daybar.on { background: var(--accent); }
+.up-tip { bottom: calc(100% + 6px); }
+.mini3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.mini3 small { color: var(--muted); font-size: 11px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini3 p { margin: 2px 0 6px; font-size: 14px; }
+.mini3 p span { color: var(--muted); font-size: 12px; }
+.minibar { height: 4px; background: var(--track); border-radius: 2px; overflow: hidden; }
+.minibar span { display: block; height: 100%; background: var(--text); opacity: 0.75; transition: width 1s var(--ease-out); }
+
+/* 탭(세그먼트) — 영상 1 형태: 테두리 있는 묶음 안에 떠 있는 선택 칸 */
+.seg { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 2px; gap: 0; }
+.seg button { border-radius: 8px; transition: background 0.2s, color 0.2s, box-shadow 0.2s; }
+.seg button.on { background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / 10%), inset 0 0 0 1px var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tickgauge .tick, .isobar, .pie-slice, .cone { animation: none; }
+  .seg-part, .daybar, .minibar span, .fcard { transition: none; }
+}
+@media (max-width: 560px) {
+  .fcards { grid-template-columns: 1fr; }
+  .mini3 { grid-template-columns: 1fr 1fr; }
+}
+
 .foot { color: var(--muted); font-size: 12px; text-align: center; margin-top: 28px; }
 
 @media (max-width: 900px) {

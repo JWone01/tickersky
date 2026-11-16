@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import { AnalogChart, CandleChart, Gauge, HistoryChart, MiniLine } from './charts.jsx'
-import { BANDS, bandOf, num, pct, tone, useApi } from './lib.js'
+import { AnalogChart, CandleChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGauge } from './charts.jsx'
+import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useReady } from './lib.js'
 
 const TABS = [
   { key: 'dash', label: '홈' },
@@ -169,12 +169,14 @@ function Dashboard() {
         const up = an.data ? an.data.items.filter((x) => x.fwd20 > 0).length : null
         return (
           <div className="grid">
-            <section className="card hero">
-              <h2>지금 시장 분위기</h2>
-              <Gauge score={d.score} />
-              <div className="gauge-ends"><span>공포</span><span>탐욕</span></div>
+            <section className="fcard fhero">
+              <span className="fcard-head"><b>지금 시장 분위기</b><small>{d.asof.slice(5).replace('-', '.')}</small></span>
+              <span className="fcard-body">
+                <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br brr" />
+                <TickGauge score={d.score} />
+              </span>
               <div className="score">
-                <strong>{d.score.toFixed(0)}</strong>
+                <strong><CountNum value={d.score} /></strong>
                 <span className="band" style={{ background: bandOf(d.score).color }}>{d.band}</span>
               </div>
               <p className="mood">{MOOD[d.band]}</p>
@@ -190,28 +192,7 @@ function Dashboard() {
               <ul className="brief">{d.briefing.map((l) => <li key={l}>{l}</li>)}</ul>
             </section>
 
-            <section className="card">
-              <h2>오늘 장 마감</h2>
-              <div className="mkts">
-                {[['코스피', d.kospi], ['코스닥', d.kosdaq]].map(([n, m]) => (
-                  <div key={n} className="mkt">
-                    <small>{n}</small>
-                    <b>{num(m.close, 2)}</b>
-                    <span className={tone(m.change_pct)}>{arrow(m.change_pct)} {pct(m.change_pct)}</span>
-                    {d.flows?.some((f) => f.market === (n === '코스피' ? 'KOSPI' : 'KOSDAQ')) && (
-                      <MarketFlows f={d.flows.find((f) => f.market === (n === '코스피' ? 'KOSPI' : 'KOSDAQ'))} />
-                    )}
-                  </div>
-                ))}
-              </div>
-              <UpDown up={d.breadth.up} flat={d.breadth.flat} down={d.breadth.down} />
-              <dl className="facts">
-                <dt>오늘 거래대금</dt>
-                <dd>{d.amount.today}조원 <small className="muted">(평소 {d.amount.avg20}조원)</small></dd>
-                <dt>1년 최고점 대비 코스피</dt>
-                <dd className={tone(d.kospi.from_high_pct)}>{pct(d.kospi.from_high_pct, 1)}</dd>
-              </dl>
-            </section>
+            <MarketCard d={d} />
 
             {ex.data && <Extras d={ex.data} />}
 
@@ -431,20 +412,154 @@ function ShortingCard({ s }) {
   )
 }
 
-function UpDown({ up, flat, down }) {
-  const total = up + flat + down || 1
+/* ------------------------------------------------------------ 오늘 장 마감 카드 (사용량 카드 방식) */
+
+const MKT_NAME = { ALL: '전체', KOSPI: '코스피', KOSDAQ: '코스닥' }
+
+/** 숫자를 카운트업으로 보여준다 */
+function CountNum({ value, digits = 0 }) {
+  const v = useCountUp(value)
+  return <>{num(digits ? Number(v.toFixed(digits)) : Math.round(v), digits)}</>
+}
+
+/** 비율 막대: 구간마다 색, 마우스를 올리면 툴팁. 처음엔 0에서 자라난다 */
+function StackBar({ parts, total, hover, setHover, unit = '' }) {
+  const ready = useReady()
   return (
-    <div className="updown">
-      <div className="updown-bar">
-        <span className="u" style={{ flex: up / total }} />
-        <span className="f" style={{ flex: flat / total }} />
-        <span className="d" style={{ flex: down / total }} />
-      </div>
-      <div className="updown-txt">
-        <span className="up">오른 종목 {num(up)}</span>
-        <span className="down">내린 종목 {num(down)}</span>
-      </div>
+    <div className="stackbar" onMouseLeave={() => setHover(null)}>
+      {parts.map((p) => {
+        const w = total ? (p.value / total) * 100 : 0
+        return (
+          <span
+            key={p.key}
+            className={`seg-part ${hover && hover !== p.key ? 'dim' : ''}`}
+            style={{ width: `${ready ? w : 0}%`, background: p.color }}
+            onMouseEnter={() => setHover(p.key)}
+          >
+            {hover === p.key && (
+              <span className="tip">
+                <i style={{ background: p.color }} />{p.label}
+                <b>{num(p.value)}{unit} · {Math.round(w)}%</b>
+              </span>
+            )}
+          </span>
+        )
+      })}
     </div>
+  )
+}
+
+/** 일별 막대: 높이 = 값(0~100), 마우스를 올리면 그날 값. 처음엔 아래에서 자라난다 */
+function DayBars({ dates, values, format }) {
+  const ready = useReady()
+  const [hover, setHover] = useState(null)
+  const max = 100
+  return (
+    <div className="daybars" onMouseLeave={() => setHover(null)}>
+      {values.map((v, i) => (
+        <span
+          key={dates[i]}
+          className={`daybar ${hover === i ? 'on' : ''} ${i === values.length - 1 ? 'today' : ''}`}
+          style={{ height: `${ready ? Math.max(4, (v / max) * 100) : 0}%`, transitionDelay: `${i * 12}ms` }}
+          onMouseEnter={() => setHover(i)}
+        >
+          {hover === i && <span className="tip up-tip">{format(dates[i], v)}</span>}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function MarketCard({ d }) {
+  const [mkt, setMkt] = useState('ALL')
+  const [hover, setHover] = useState(null)
+  const hist = useApi('/api/history?days=30')
+  const ready = useReady()
+  const b = d.breadth_by?.[mkt] ?? d.breadth
+  const total = b.up + b.flat + b.down
+  const upPct = total ? (b.up / total) * 100 : 0
+  const upPctN = useCountUp(upPct)
+  const parts = [
+    { key: 'up', label: '오른 종목', value: b.up, color: 'var(--up)' },
+    { key: 'flat', label: '보합', value: b.flat, color: 'var(--neutral)' },
+    { key: 'down', label: '내린 종목', value: b.down, color: 'var(--down)' },
+  ]
+  const flows = mkt === 'ALL'
+    ? d.flows && ['indiv', 'foreign', 'inst'].reduce((o, k) => ({ ...o, [k]: d.flows.reduce((s, f) => s + f[k], 0) }), {})
+    : d.flows?.find((f) => f.market === mkt)
+  const mini = [
+    { label: '거래대금', main: `${d.amount.today}조`, sub: `/ 평소 ${d.amount.avg20}조`, fill: Math.min(100, (d.amount.today / (d.amount.avg20 * 1.5)) * 100) },
+    { label: '코스피 1년 최고점 대비', main: pct(d.kospi.from_high_pct, 1), sub: '', fill: 100 + d.kospi.from_high_pct },
+    { label: '코스닥 1년 최고점 대비', main: pct(d.kosdaq.from_high_pct, 1), sub: '', fill: 100 + d.kosdaq.from_high_pct },
+  ]
+  const avg = hist.data ? hist.data.score.reduce((a, x) => a + x, 0) / hist.data.score.length : null
+  return (
+    <section className="shell">
+      <div className="shell-card">
+        <div className="usage-head">
+          <div>
+            <b>오늘 장 마감</b>
+            <small>{d.asof} · 코스피·코스닥 {num(b.up + b.flat + b.down)}종목</small>
+          </div>
+          <div className="seg">
+            {Object.entries(MKT_NAME).map(([k, l]) => (
+              <button key={k} className={mkt === k ? 'on' : ''} onClick={() => setMkt(k)}>{l}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className="usage-big">
+          <strong><CountNum value={b.up} /></strong>
+          <span>/ {num(total)}종목 상승</span>
+          <em>{Math.round(upPctN)}%</em>
+        </div>
+        <StackBar parts={parts} total={total} hover={hover} setHover={setHover} unit="종목" />
+
+        <ul className="legend-rows" onMouseLeave={() => setHover(null)}>
+          {parts.map((p) => (
+            <li key={p.key} className={hover && hover !== p.key ? 'dim' : ''} onMouseEnter={() => setHover(p.key)}>
+              <i style={{ background: p.color }} />
+              <span>{p.label}</span>
+              <b><CountNum value={p.value} /></b>
+              <em>{total ? Math.round((p.value / total) * 100) : 0}%</em>
+            </li>
+          ))}
+        </ul>
+
+        <div className="perday-head">
+          <span>최근 30일 시장 분위기</span>
+          {avg != null && <span>평균 <b>{Math.round(avg)}</b>점</span>}
+        </div>
+        {hist.data && (
+          <DayBars
+            dates={hist.data.dates}
+            values={hist.data.score}
+            format={(dt, v) => <>{dt.slice(5).replace('-', '.')} · <b>{Math.round(v)}점</b> {bandOf(v).name}</>}
+          />
+        )}
+
+        <div className="mini3">
+          {mini.map((m) => (
+            <div key={m.label}>
+              <small>{m.label}</small>
+              <p><b>{m.main}</b> <span>{m.sub}</span></p>
+              <div className="minibar"><span style={{ width: `${ready ? Math.max(0, Math.min(100, m.fill)) : 0}%` }} /></div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <footer className="shell-foot">
+        {flows ? (
+          <span className="foot-flows">
+            {[['개인', flows.indiv], ['외국인', flows.foreign], ['기관', flows.inst]].map(([k, v]) => (
+              <span key={k}>{k} <b className={tone(v)}>{v > 0 ? '+' : ''}{num(v)}</b></span>
+            ))}
+            <small>억원</small>
+          </span>
+        ) : <span className="muted">투자자별 매매 정보 없음</span>}
+        <span className="muted">{MKT_NAME[mkt]} 기준</span>
+      </footer>
+    </section>
   )
 }
 
@@ -706,9 +821,22 @@ function StockDetail({ code, onBack }) {
   )
 }
 
+/** 특징 카드 (참고 영상 2): 어두운 카드, 모서리 괄호, 선택하거나 올리면 크림색 */
+function FeatureCard({ no, title, active, onSelect, score, children }) {
+  return (
+    <button type="button" className={`fcard ${active ? 'on' : ''}`} onClick={onSelect} aria-pressed={active}>
+      <span className="fcard-head"><b>{title}</b><small>{no}</small></span>
+      <span className="fcard-body">
+        <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br brr" />
+        {children}
+      </span>
+      <span className="fcard-score"><b><CountNum value={score} /></b><small>점</small></span>
+    </button>
+  )
+}
+
 function AttractPanel({ a, reasons }) {
-  const avail = [['fin', '재무 분석'], ['chart', '차트 분석'], ['flow', '수급 분석']].filter(([k]) => a?.[k])
-  const [part, setPart] = useState(avail[0]?.[0] ?? 'chart')
+  const [part, setPart] = useState(a?.fin ? 'fin' : 'chart')
   if (!a) {
     return <p className="note">이 종목은 투자매력도를 계산하는 대상(시가총액 상위 종목)에 들어 있지 않아요.</p>
   }
@@ -755,15 +883,22 @@ function AttractPanel({ a, reasons }) {
         : <small className="muted">점수 변화 그래프는 날마다 기록이 쌓이면 나타나요.</small>}
 
       <h3>분석 점수</h3>
-      <div className="chips">
-        {avail.map(([k, l]) => (
-          <button key={k} className={part === k ? 'on' : ''} onClick={() => setPart(k)}>{l}</button>
-        ))}
+      <div className="fcards">
+        {a.fin && (
+          <FeatureCard no="001" title="재무 분석" active={part === 'fin'} onSelect={() => setPart('fin')} score={a.fin.score}>
+            <IsoBars values={a.fin.ranks} labels={['PER', 'PBR', 'ROE', '이익↑', '배당']} />
+          </FeatureCard>
+        )}
+        <FeatureCard no="002" title="차트 분석" active={part === 'chart'} onSelect={() => setPart('chart')} score={a.chart.score}>
+          <DialCone score={a.chart.score} />
+        </FeatureCard>
+        {a.flow && (
+          <FeatureCard no="003" title="수급 분석" active={part === 'flow'} onSelect={() => setPart('flow')} score={a.flow.score}>
+            <IsoPie score={a.flow.score} />
+          </FeatureCard>
+        )}
       </div>
-      <div className="att-part">
-        <div className="circle"><b>{cur.score}점</b><small>{{ fin: '재무', chart: '차트', flow: '수급' }[part]}</small></div>
-        <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      </div>
+      <dl className="att-rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 
       {reasons?.length > 0 && (
         <>
@@ -775,17 +910,6 @@ function AttractPanel({ a, reasons }) {
         점수는 시가총액 상위 종목끼리 비교한 상대 순위예요. 계산 규칙은 공개돼 있고,
         앞으로의 주가를 예측하거나 매매를 권하지 않아요.
       </p>
-    </div>
-  )
-}
-
-function MarketFlows({ f }) {
-  return (
-    <div className="mflows">
-      {[['개인', f.indiv], ['외국인', f.foreign], ['기관', f.inst]].map(([k, v]) => (
-        <span key={k}><small>{k}</small><em className={tone(v)}>{num(v)}</em></span>
-      ))}
-      <small className="muted unit">억원</small>
     </div>
   )
 }

@@ -51,3 +51,39 @@ export const SIGNAL_CLASS = {
   약세: 'sig-down',
   '강한 약세': 'sig-strong-down',
 }
+
+// ---------------------------------------------------------------- 움직임
+// 참고 영상에서 잰 값: 막대가 0→목표까지 약 1.0초, 처음 빠르고 끝에서 느려지는 감속(지수형)
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t))
+
+/** 숫자를 이전 값(처음엔 0)에서 목표 값까지 부드럽게 바꾼다. */
+export function useCountUp(target, ms = 1000) {
+  const [v, setV] = useState(0)
+  const from = useRef(0)
+  useEffect(() => {
+    if (target == null || reduceMotion()) return
+    const a = from.current, start = performance.now()
+    let raf
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / ms)
+      const x = a + (target - a) * easeOutExpo(t)
+      from.current = x
+      setV(x)
+      if (t < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [target, ms])
+  return reduceMotion() ? (target ?? 0) : v
+}
+
+/** 처음 그려진 직후 true. 막대를 0에서 자라나게 할 때 쓴다. */
+export function useReady() {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setReady(true))
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  return ready
+}
