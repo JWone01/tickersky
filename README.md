@@ -27,6 +27,7 @@ The web UI is in Korean and written for everyday retail investors: no jargon, fi
 | 오늘의 시장 (Today) | Gauge with today's score and band, a four-line briefing, KOSPI/KOSDAQ close, advancers vs. decliners, the five signals in plain language, score history next to KOSPI, and the 10 most similar past days with what KOSPI did next |
 | 과거 검증 (Backtest) | Average 1-week / 1-month / 3-month KOSPI return after each band, win rate, and whether each band differs clearly from the baseline or is within chance |
 | 종목 흐름 (Stock trends) | Top ~180 stocks by market cap grouped into five **descriptive** trend labels (강한 상승세 → 강한 약세) based on moving-average alignment, 6-month return and relative strength vs. KOSPI. These describe the past trend only. They are not buy/sell calls and have not been backtested. |
+| 오늘의 시장 → KRX extras | Four optional cards, shown only when a KRX account is configured: **who bought and sold** (net buying by foreigners, institutions and individuals, today and over 20 days), **is the market cheap or expensive** (KOSPI price-to-book vs. its own history since 2015, plus P/E and dividend yield), **which sectors moved** (KOSPI sector indices, today and 1 week), and **short-selling activity** (short-sale value as a share of total trading value, last year). None of these feed the score. |
 | 시세 (Market board) | All listed stocks with search and sort; click any stock for a one-year chart with 20/60/120-day averages |
 
 ## How the index works
@@ -70,7 +71,8 @@ Period: 2015-03-06 → 2026-11-16, KOSPI close-to-close forward returns.
 3. **Stock trend labels are not validated.** They summarize past price behavior and carry no backtest.
 4. **No automated tests or CI yet.**
 5. **`POST /api/refresh` is unauthenticated.** It must be protected or removed before any public deployment.
-6. **Data licensing.** Prices come from public KRX data through FinanceDataReader/pykrx, which is fine for personal and educational use. Redistributing KRX market data in a public or commercial service requires a separate KRX data license.
+6. **KRX extras are untested against live data.** They were built from the pykrx documentation and checked with mock responses in the documented format, because no KRX account was available during development. The first run with real credentials should be checked. Sector cards rely on filtering out non-sector indices by name. The valuation card uses price-to-book because KOSPI P/E swings with earnings cycles. Short-selling was banned from 2023-11-06 to 2025-03-30, so that period shows near-zero values.
+7. **Data licensing.** Prices come from public KRX data through FinanceDataReader/pykrx, which is fine for personal and educational use. Redistributing KRX market data in a public or commercial service requires a separate KRX data license.
 
 ## Changes from the original plan
 
@@ -78,7 +80,7 @@ The original plan is in [docs/PRD.md](docs/PRD.md). What actually shipped differ
 
 | Plan | Now | Note |
 |---|---|---|
-| pykrx as the main data source | FinanceDataReader is the main source; pykrx is optional | pykrx needs a KRX login for most endpoints, so it only adds extras when `KRX_ID`/`KRX_PW` are set |
+| pykrx as the main data source | FinanceDataReader is the main source; pykrx is optional | pykrx needs a KRX login, so it only adds the extra cards when `KRX_ID`/`KRX_PW` are set |
 | MySQL 8 | SQLite file by default; MySQL via `DATABASE_URL` | No database server needed to run locally |
 | Daily GitHub Actions cron at 18:00 KST | Manual: the refresh button or the CLI command | Scheduling is still on the roadmap |
 | Accounts and alerts | Not started | Deferred |
@@ -108,11 +110,14 @@ The API reads stored results from the database. The only live call is the market
 | `stocks` | Latest listing of all KOSPI/KOSDAQ stocks (price, change, market cap) |
 | `stock_prices` | Daily OHLCV for the analysis universe (~180 stocks) since 2013 |
 | `stock_signals` | Latest trend label, score and plain-language reasons per stock |
-| `investor_flows` | Net buying by foreigners/institutions/individuals (only with pykrx login) |
+| `investor_flows` | Net buying by foreigners/institutions/individuals, last 60 days (KRX login) |
+| `market_valuation` | KOSPI P/E, P/B, dividend yield per day since 2015 (KRX login) |
+| `sector_changes` | KOSPI sector index change, latest day and 1 week (KRX login) |
+| `shorting_daily` | KOSPI/KOSDAQ short-sale value per day since 2019, published by KRX with a 2-day lag (KRX login) |
 
 ### API
 
-`GET /api/overview` · `/api/history?days=` · `/api/analogs` · `/api/backtest` · `/api/picks` · `/api/board?market=&q=` · `/api/stock/{code}` · `/api/status` · `POST /api/refresh`
+`GET /api/overview` · `/api/extras` · `/api/history?days=` · `/api/analogs` · `/api/backtest` · `/api/picks` · `/api/board?market=&q=` · `/api/stock/{code}` · `/api/status` · `POST /api/refresh`
 
 ## Tech stack
 
@@ -152,6 +157,7 @@ Optional settings are listed in `.env.sample`. Copy it to `.env` to use them.
 - [x] Index calculation
 - [x] Dashboard
 - [x] Backtest page with a significance check
+- [x] KRX extras: investor flows, valuation, sectors, short-selling (needs a live check)
 - [ ] Recompute Breadth from whole-market advance/decline data
 - [ ] Tests for the index engine
 - [ ] Protect the refresh endpoint, schedule daily collection, deploy

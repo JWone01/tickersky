@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import { AnalogChart, Gauge, HistoryChart, PriceChart, Spark } from './charts.jsx'
+import { AnalogChart, Gauge, HistoryChart, MiniLine, PriceChart, Spark } from './charts.jsx'
 import { BANDS, SIGNAL_CLASS, bandOf, num, pct, tone, useApi } from './lib.js'
 
 const TABS = [
@@ -137,6 +137,7 @@ function Dashboard() {
   const [days, setDays] = useState(250)
   const hist = useApi(`/api/history?days=${days}`)
   const an = useApi('/api/analogs')
+  const ex = useApi('/api/extras')
 
   return (
     <Loading state={ov}>
@@ -184,6 +185,8 @@ function Dashboard() {
                 <dd className={tone(d.kospi.from_high_pct)}>{pct(d.kospi.from_high_pct, 1)}</dd>
               </dl>
             </section>
+
+            {ex.data && <Extras d={ex.data} />}
 
             <section className="card wide">
               <h2>왜 이런 분위기일까요?</h2>
@@ -257,6 +260,147 @@ function Dashboard() {
         )
       }}
     </Loading>
+  )
+}
+
+/* ------------------------------------------------------------ KRX 참고 정보 (점수와 별개) */
+
+const won = (eok) => {
+  const a = Math.abs(eok)
+  return a >= 10000 ? `${(a / 10000).toFixed(1)}조원` : `${num(a)}억원`
+}
+const WHO = { foreign: '외국인', inst: '기관', indiv: '개인' }
+
+function Extras({ d }) {
+  if (!d.flows && !d.valuation && !d.sectors && !d.shorting) return null
+  return (
+    <div className="extras">
+      {d.flows && <FlowsCard f={d.flows} />}
+      {d.valuation && <ValuationCard v={d.valuation} />}
+      {d.sectors && <SectorsCard rows={d.sectors} />}
+      {d.shorting && <ShortingCard s={d.shorting} />}
+    </div>
+  )
+}
+
+function FlowsCard({ f }) {
+  const [span, setSpan] = useState('today')
+  const vals = f[span]
+  const keys = Object.keys(WHO)
+  const max = Math.max(...keys.map((k) => Math.abs(vals[k]))) || 1
+  const buyer = keys.reduce((a, b) => (vals[a] > vals[b] ? a : b))
+  const seller = keys.reduce((a, b) => (vals[a] < vals[b] ? a : b))
+  const when = span === 'today' ? '오늘' : '최근 한 달 동안'
+  return (
+    <section className="card x2">
+      <h2>
+        누가 사고 팔았나
+        <span className="seg">
+          {[['today', '오늘'], ['month', '한 달']].map(([v, l]) => (
+            <button key={v} className={span === v ? 'on' : ''} onClick={() => setSpan(v)}>{l}</button>
+          ))}
+        </span>
+      </h2>
+      <p className="lead small">
+        {when} 가장 많이 산 쪽은 <b className="up">{WHO[buyer]}({won(vals[buyer])})</b>,
+        가장 많이 판 쪽은 <b className="down">{WHO[seller]}({won(vals[seller])})</b>이에요.
+      </p>
+      <div className="flows">
+        {keys.map((k) => (
+          <div key={k} className="flow-row">
+            <span>{WHO[k]}</span>
+            <div className="flow-track">
+              <span
+                className={vals[k] >= 0 ? 'buy' : 'sell'}
+                style={{ width: `${(Math.abs(vals[k]) / max) * 50}%` }}
+              />
+            </div>
+            <b className={tone(vals[k])}>{vals[k] >= 0 ? '+' : '−'}{won(vals[k])}</b>
+          </div>
+        ))}
+      </div>
+      <small className="muted">코스피·코스닥 합계, 순매수 금액(산 금액 − 판 금액) · {f.date}</small>
+    </section>
+  )
+}
+
+function ValuationCard({ v }) {
+  const cheap = v.pbr_pct < 50
+  const rank = cheap ? `하위 ${Math.max(1, v.pbr_pct)}%` : `상위 ${Math.max(1, 100 - v.pbr_pct)}%`
+  const color = ['var(--greed-2)', 'var(--greed-1)', 'var(--neutral)', 'var(--fear-1)', 'var(--fear-2)'][Math.min(4, Math.floor(v.pbr_pct / 20))]
+  return (
+    <section className="card x2">
+      <h2>지금 시장, 비싼가요 싼가요?</h2>
+      <div className="score left">
+        <span className="band" style={{ background: color }}>{v.level}</span>
+      </div>
+      <p className="lead small">
+        코스피 가격을 회사들이 가진 재산과 비교하면, {v.since}년 이후 {rank} 수준이에요.
+      </p>
+      <MiniLine data={v.pbr_series} unit="배" color={color} />
+      <dl className="facts">
+        <dt>회사 재산 대비 주가</dt><dd>{v.pbr.toFixed(2)}배</dd>
+        <dt>회사 이익 대비 주가</dt><dd>{v.per.toFixed(1)}배</dd>
+        <dt>배당수익률</dt><dd>{v.div.toFixed(1)}%</dd>
+      </dl>
+      <small className="muted">싸다고 곧 오른다는 뜻은 아니에요. 최근 3년 추이 · {v.date}</small>
+    </section>
+  )
+}
+
+function SectorsCard({ rows }) {
+  const [span, setSpan] = useState('chg_1d')
+  const sorted = [...rows].filter((r) => r[span] != null).sort((a, b) => b[span] - a[span])
+  const max = Math.max(...sorted.map((r) => Math.abs(r[span]))) || 1
+  const top = sorted[0], bottom = sorted[sorted.length - 1]
+  return (
+    <section className="card x2">
+      <h2>
+        어떤 업종이 올랐나
+        <span className="seg">
+          {[['chg_1d', '오늘'], ['chg_1w', '1주']].map(([v, l]) => (
+            <button key={v} className={span === v ? 'on' : ''} onClick={() => setSpan(v)}>{l}</button>
+          ))}
+        </span>
+      </h2>
+      {top && (
+        <p className="lead small">
+          가장 강한 업종은 <b className={tone(top[span])}>{top.name}({pct(top[span], 1)})</b>,
+          가장 약한 업종은 <b className={tone(bottom[span])}>{bottom.name}({pct(bottom[span], 1)})</b>이에요.
+        </p>
+      )}
+      <div className="tiles">
+        {sorted.map((r) => {
+          const v = r[span]
+          const a = 0.12 + 0.7 * (Math.abs(v) / max)
+          const bg = v === 0 ? 'var(--bg)' : `color-mix(in srgb, ${v > 0 ? 'var(--up)' : 'var(--down)'} ${Math.round(a * 100)}%, transparent)`
+          return (
+            <div key={r.name} className="tile" style={{ background: bg }}>
+              <span>{r.name}</span>
+              <b>{pct(v, 1)}</b>
+            </div>
+          )
+        })}
+      </div>
+      <small className="muted">코스피 업종 지수 기준</small>
+    </section>
+  )
+}
+
+function ShortingCard({ s }) {
+  return (
+    <section className="card x2">
+      <h2>공매도 동향</h2>
+      <p className="lead small">
+        주가가 내릴 것에 거는 거래(공매도)가 최근 한 달 전체 거래의 <b>{s.recent.toFixed(2)}%</b>였어요.
+        지난 1년 평균({s.base.toFixed(2)}%)과 비교하면 <b>{s.level}</b> 수준이에요.
+      </p>
+      <MiniLine data={s.series} unit="%" baseline={s.base} color="var(--fear-1)" />
+      <small className="muted">
+        점선: 1년 평균 · KRX는 공매도 거래를 이틀 늦게 공개해요 ({s.date}까지)
+        {s.ban_note && ' · 2023년 11월~2025년 3월은 공매도가 금지돼 있던 기간이라 값이 매우 낮아요'}
+      </small>
+    </section>
   )
 }
 

@@ -33,10 +33,16 @@ class State:
         sig = pd.read_sql("select * from stock_signals", db)
         sig["reasons"] = sig["reasons"].map(json.loads)
         prices = pd.read_sql("select code, date, close from stock_prices", db, parse_dates=["date"])
-        try:
-            flows = pd.read_sql("select * from investor_flows", db, parse_dates=["date"])
-        except Exception:
-            flows = None
+        def optional(table, **kw):
+            try:
+                return pd.read_sql(f"select * from {table}", db, **kw)
+            except Exception:  # KRX 보강 데이터를 아직 받지 않았으면 테이블이 없다
+                return None
+
+        flows = optional("investor_flows", parse_dates=["date"])
+        self.valuation = optional("market_valuation", parse_dates=["date"])
+        self.sectors = optional("sector_changes")
+        self.shorting = optional("shorting_daily", parse_dates=["date"])
         stocks = pd.read_sql("select * from stocks", db)
 
         kospi = market["kospi_close"]
@@ -176,6 +182,87 @@ def analogs():
 def backtest():
     return {"rows": S.bt, "start": S.idx.index[0].strftime("%Y-%m-%d"),
             "end": S.idx.index[-1].strftime("%Y-%m-%d")}
+
+
+# ---------------------------------------------------------------- KRX 보강 정보 (점수에 넣지 않음)
+
+SHORT_BAN = (pd.Timestamp("2023-11-06"), pd.Timestamp("2025-03-30"))  # 공매도 전면 금지 기간
+
+
+def _level(p):
+    """백분위(0~100) → 다섯 단계 말."""
+    return ["매우 낮은", "낮은", "보통", "높은", "매우 높은"][min(4, int(p // 20))]
+
+
+def _flows_view():
+    f = S.flows
+    if f is None or not len(f):
+        return None
+    cols = ["foreign", "inst", "indiv"]
+    by_day = f.groupby("date")[cols].sum().sort_index()
+    last = by_day.iloc[-1]
+    last20 = by_day.iloc[-20:].sum()
+    eok = lambda v: r(v / 1e8, 0)
+    return {
+        "date": by_day.index[-1].strftime("%Y-%m-%d"),
+        "today": {k: eok(last[k]) for k in cols},
+        "month": {k: eok(last20[k]) for k in cols},
+        "series": {k: [eok(v) for v in by_day[k].iloc[-20:].cumsum()] for k in cols},
+    }
+
+
+def _valuation_view():
+    v = S.valuation
+    if v is None or len(v) < 250:
+        return None
+    v = v.sort_values("date")
+    now = v.iloc[-1]
+    pct = float((v["pbr"] < now["pbr"]).mean() * 100)
+    return {
+        "date": now["date"].strftime("%Y-%m-%d"),
+        "since": v["date"].iloc[0].strftime("%Y"),
+        "per": r(now["per"]), "pbr": r(now["pbr"]), "div": r(now["div"]),
+        "pbr_pct": r(pct, 0),
+        "level": ["매우 싼 편", "싼 편", "보통", "비싼 편", "매우 비싼 편"][min(4, int(pct // 20))],
+        "pbr_series": [r(x) for x in v["pbr"].iloc[-750:]],
+    }
+
+
+def _sectors_view():
+    s = S.sectors
+    if s is None or not len(s):
+        return None
+    s = s.sort_values("chg_1d", ascending=False)
+    return [{"name": x.name, "chg_1d": r(x.chg_1d), "chg_1w": r(x.chg_1w)} for x in s.itertuples()]
+
+
+def _shorting_view():
+    sh = S.shorting
+    if sh is None or not len(sh):
+        return None
+    amt = S.market["kospi_amount"] + S.market["kosdaq_amount"]
+    total = sh.groupby("date")["short_value"].sum()
+    ratio = (total / amt.reindex(total.index) * 100).dropna().sort_index()
+    ratio = ratio[ratio > 0].iloc[-250:]
+    if len(ratio) < 40:
+        return None
+    recent, base = float(ratio.iloc[-20:].mean()), float(ratio.mean())
+    pct = float((ratio < ratio.iloc[-20:].mean()).mean() * 100)
+    in_ban = bool(((ratio.index >= SHORT_BAN[0]) & (ratio.index <= SHORT_BAN[1])).any())
+    return {
+        "date": ratio.index[-1].strftime("%Y-%m-%d"),
+        "recent": r(recent), "base": r(base), "level": _level(pct),
+        "dates": [d.strftime("%Y-%m-%d") for d in ratio.index],
+        "series": [r(x) for x in ratio],
+        "ban_note": in_ban,
+    }
+
+
+@app.get("/api/extras")
+def extras():
+    """KRX 계정이 있을 때만 채워지는 참고 정보. 없는 항목은 null."""
+    return {"flows": _flows_view(), "valuation": _valuation_view(),
+            "sectors": _sectors_view(), "shorting": _shorting_view()}
 
 
 # ---------------------------------------------------------------- 시세판 · 종목

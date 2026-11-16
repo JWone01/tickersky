@@ -44,6 +44,29 @@ export function Spark({ data, w = 90, h = 28 }) {
   )
 }
 
+/** 작은 추이 선 차트 (폭 자동, 최소·최대 표시) */
+export function MiniLine({ data, height = 90, unit = '', color = 'var(--accent)', baseline }) {
+  const [ref, width] = useWidth()
+  const W = width || 300, H = height, L = 4, R = 44, T = 6, B = 6
+  const [lo, hi] = extent(baseline != null ? [...data, baseline] : data)
+  const x = scale(0, data.length - 1, L, W - R), y = scale(lo, hi, H - B, T)
+  const fmt = (v) => `${v.toFixed(Math.abs(hi) < 10 ? 2 : 0)}${unit}`
+  return (
+    <div ref={ref} className="chart">
+      {width > 0 && (
+        <svg width={W} height={H} aria-hidden="true">
+          {baseline != null && (
+            <line x1={L} x2={W - R} y1={y(baseline)} y2={y(baseline)} stroke="var(--muted)" strokeDasharray="3 3" />
+          )}
+          <path d={path(data, x, y)} fill="none" stroke={color} strokeWidth="1.6" />
+          <text x={W - R + 6} y={y(hi) + 4} className="axis">{fmt(hi)}</text>
+          <text x={W - R + 6} y={y(lo) + 4} className="axis">{fmt(lo)}</text>
+        </svg>
+      )}
+    </div>
+  )
+}
+
 /** 심리 지수(구간 배경) + 코스피 이중 축 차트 */
 export function HistoryChart({ dates, score, kospi }) {
   const [ref, width] = useWidth()

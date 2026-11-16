@@ -34,10 +34,21 @@ def main():
     signals = engine.stock_signals(prices, names, market["kospi_close"])
     signals["reasons"] = signals["reasons"].map(lambda r: json.dumps(r, ensure_ascii=False))
 
-    fund = krx.fundamentals(market.index[-1].strftime("%Y-%m-%d"))
-    if fund is not None:
-        signals = signals.merge(fund, on="code", how="left")
-    flows = krx.investor_flows()
+    asof = market.index[-1].strftime("%Y-%m-%d")
+    extras = {}
+    if krx.enabled():
+        print("   + KRX 보강 데이터 (요청마다 1초 간격, 1분 정도 걸림)")
+        fund = krx.fundamentals(asof)
+        if fund is not None:
+            signals = signals.merge(fund, on="code", how="left")
+        extras = {
+            "investor_flows": krx.investor_flows(),
+            "market_valuation": krx.index_valuation(),
+            "sector_changes": krx.sector_changes(asof),
+            "shorting_daily": krx.shorting(),
+        }
+        for name, df in extras.items():
+            print(f"     {name}: {'없음' if df is None else f'{len(df)}행'}")
 
     print("5/5 DB 저장")
     comp_long = pd.concat([
@@ -52,12 +63,13 @@ def main():
         comp_long.to_sql("index_components", conn, if_exists="replace", index=False)
         idx.reset_index().to_sql("index_daily", conn, if_exists="replace", index=False)
         signals.to_sql("stock_signals", conn, if_exists="replace", index=False)
-        if flows is not None:
-            flows.to_sql("investor_flows", conn, if_exists="replace", index=False)
+        for name, df in extras.items():
+            if df is not None:  # 실패한 항목은 지난번 저장본을 그대로 둔다
+                df.to_sql(name, conn, if_exists="replace", index=False)
 
     last = idx.iloc[-1]
     print(f"완료 ({time.time() - t0:.0f}초). {idx.index[-1]:%Y-%m-%d} 지수 {last.score:.1f} {last.band}"
-          f" · pykrx {'사용' if fund is not None else '미사용'}")
+          f" · KRX 보강 데이터 {'사용' if extras else '미사용(KRX_ID·KRX_PW 없음)'}")
 
 
 if __name__ == "__main__":
