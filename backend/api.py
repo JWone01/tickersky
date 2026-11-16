@@ -135,21 +135,18 @@ def overview():
 def briefing(score, hv, comps):
     k = S.market["kospi_close"]
     chg = (k.iloc[-1] / k.iloc[-2] - 1) * 100
-    weakest = min(comps, key=lambda c: c["score"])
-    strongest = max(comps, key=lambda c: c["score"])
     b, base = hv["band_stats"], hv["base_stats"]
-    lines = [
-        f"코스피 {k.iloc[-1]:,.0f} ({chg:+.2f}%). 심리 지수 {score:.0f}점, '{hv['band']}' 구간입니다.",
-        f"가장 약한 지표는 {weakest['name']}({weakest['score']:.0f}점), 가장 강한 지표는 "
-        f"{strongest['name']}({strongest['score']:.0f}점)입니다.",
-        f"2015년 이후 '{hv['band']}' 구간이던 {b['days']}일의 20일 뒤 코스피 평균 수익률은 {b['avg20']:+.2f}%로, "
-        f"전체 평균 {base['avg20']:+.2f}%와 {hv['excess20']:+.2f}%p 차이입니다.",
-    ]
+    move = f"{abs(chg):.1f}% {'올랐어요' if chg > 0 else '내렸어요' if chg < 0 else '그대로예요'}"
+    diff = hv["excess20"]
+    vs = "평소보다 좋았어요" if diff >= 0.3 else "평소보다 약했어요" if diff <= -0.3 else "평소와 비슷했어요"
     a = S.analogs
     up = sum(1 for x in a if x["fwd20"] > 0)
-    med = float(np.median([x["fwd20"] for x in a]))
-    lines.append(f"지표 구성이 가장 비슷했던 과거 {len(a)}일 중 {up}일은 20일 뒤 코스피가 올랐습니다(중간값 {med:+.1f}%).")
-    return lines
+    return [
+        f"오늘 코스피는 {k.iloc[-1]:,.0f}으로 어제보다 {move}.",
+        f"시장 분위기는 100점 만점에 {score:.0f}점, '{hv['band']}' 상태예요.",
+        f"과거 '{hv['band']}' 상태였을 때 한 달 뒤 코스피는 평균 {b['avg20']:+.1f}% 움직여 {vs}.",
+        f"지금과 가장 비슷했던 과거 {len(a)}번 중 {up}번은 한 달 뒤 코스피가 올랐어요.",
+    ]
 
 
 @app.get("/api/history")

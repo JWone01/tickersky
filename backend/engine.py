@@ -200,25 +200,27 @@ def _signal(r):
            else "비중 축소" if s >= 30 else "매도")
     why = []
     if r.trend == 100:
-        why.append("20·60·120일선이 모두 정배열인 상승 추세")
+        why.append("꾸준히 오르는 상승 추세예요")
     elif r.close < r.ma60 and r.ma60 < r.ma120:
-        why.append("60일선과 120일선 아래로 내려간 하락 추세")
+        why.append("석 달·반년 평균 주가 아래로 내려간 하락 추세예요")
     elif r.close < r.ma60:
-        why.append("60일선 아래로 이탈")
+        why.append("최근 석 달 평균 주가 아래로 떨어졌어요")
     else:
-        why.append("60일선 위에서 추세 유지")
-    why.append(f"6개월 모멘텀 {r.mom6:+.1f}% (대상 종목 중 상위 {100 - r.mom_rank:.0f}%)")
-    why.append(f"최근 3개월 코스피 대비 {r.rs3:+.1f}%p")
+        why.append("석 달 평균 주가 위에서 버티고 있어요")
+    top = 100 - r.mom_rank
+    rank = f"상위 {top:.0f}%" if top <= 50 else f"하위 {r.mom_rank:.0f}%"
+    why.append(f"최근 6개월 {r.mom6:+.1f}%로, 분석 종목 중 {rank}예요")
+    why.append(f"최근 3개월 코스피보다 {abs(r.rs3):.1f}% {'더 올랐어요' if r.rs3 > 0 else '부진했어요'}")
     if r.rsi >= 75 and sig in ("강력 매수", "매수"):
         sig = "보유"
-        why.insert(0, f"RSI {r.rsi:.0f}로 단기 과열. 신규 매수는 조정 때까지 대기")
+        why.insert(0, "단기간 너무 많이 올랐어요. 새로 사려면 쉬어갈 때를 기다리세요")
     elif r.rsi <= 30 and r.close > r.ma120 and sig in ("보유", "비중 축소"):
         sig = "매수"
-        why.insert(0, f"장기 상승 추세 속 단기 과매도(RSI {r.rsi:.0f}). 분할 매수 구간")
+        why.insert(0, "오르는 흐름 속에 잠깐 많이 빠졌어요. 나눠서 사볼 만한 구간이에요")
     if r.vol_rank >= 85:
-        why.append(f"변동성이 높은 편(연 {r.vol60:.0f}%). 비중을 작게")
+        why.append("주가가 크게 출렁이는 종목이에요. 조금만 담는 게 좋아요")
     if r.from_high > -5:
-        why.append(f"52주 고점 근처({r.from_high:+.1f}%)")
+        why.append("1년 중 가장 높은 가격 근처예요")
     elif r.from_high < -35:
-        why.append(f"52주 고점 대비 {r.from_high:.0f}% 하락")
+        why.append(f"1년 최고가보다 {abs(r.from_high):.0f}% 낮아요")
     return sig, why

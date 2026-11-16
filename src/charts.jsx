@@ -52,7 +52,12 @@ export function HistoryChart({ dates, score, kospi }) {
   const yS = scale(0, 100, H - B, T)
   const [klo, khi] = extent(kospi)
   const yK = scale(klo * 0.98, khi * 1.02, H - B, T)
-  const ticks = dates.map((d, i) => [d, i]).filter(([d], i) => i === 0 || d.slice(0, 4) !== dates[i - 1].slice(0, 4))
+  const byMonth = dates.length < 400
+  const key = (d) => (byMonth ? d.slice(0, 7) : d.slice(0, 4))
+  const label = (d) => (byMonth ? `${+d.slice(5, 7)}월` : d.slice(0, 4))
+  const ticks = dates.map((d, i) => [d, i])
+    .filter(([d], i) => i > 0 && key(d) !== key(dates[i - 1]))
+    .filter((_, i, arr) => arr.length <= 12 || i % 2 === 0)
   return (
     <div ref={ref} className="chart">
       {width > 0 && (
@@ -68,7 +73,7 @@ export function HistoryChart({ dates, score, kospi }) {
             return <text key={t} x={W - R + 6} y={yK(v) + 4} className="axis">{num(v)}</text>
           })}
           {ticks.map(([d, i]) => (
-            <text key={d} x={x(i)} y={H - 8} className="axis" textAnchor="middle">{d.slice(0, 4)}</text>
+            <text key={d} x={x(i)} y={H - 8} className="axis" textAnchor="middle">{label(d)}</text>
           ))}
           <path d={path(kospi, x, yK)} fill="none" stroke="var(--muted)" strokeWidth="1.2" opacity="0.8" />
           <path d={path(score, x, yS)} fill="none" stroke="var(--accent)" strokeWidth="1.6" />

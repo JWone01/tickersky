@@ -33,6 +33,8 @@ This project builds a transparent index from five public market signals, recompu
 | 5 | Turnover | 20-day avg. trading value ÷ 120-day avg. trading value | Greed |
 
 - **Normalization:** each signal becomes its percentile rank within the previous 252 trading days. Only data available on that day is used, so there is no look-ahead bias.
+- **Relative, not absolute:** because each score is a rank against the trailing year, an extreme raw value can still land mid-range after an extreme year. Example: on 2026-11-16 KOSPI 20-day volatility was 54% annualized (normally 15–20%), yet it scored 40 because the prior year had been even more turbulent.
+- **Display:** the web UI deliberately hides these mechanics. It shows plain-language names (Breadth → 오르는 종목 수, Momentum → 주가 흐름, Volatility → 시장 안정감, Risk appetite → 중소형주 분위기, Turnover → 거래 활발함), a five-step level (매우 나쁨 → 매우 좋음, 20 points each) and one sentence per signal. This section is the authoritative definition.
 - **Aggregation:** equal-weighted mean of the five scores. Weights are fixed rather than fitted to the backtest, which keeps it from overfitting.
 - **Bands:** 0–20 Extreme Fear · 20–40 Fear · 40–60 Neutral · 60–80 Greed · 80–100 Extreme Greed
 - **Context metric (not scored):** leader concentration is the share of KOSPI trading value going to the top 10 stocks by market cap. Whether concentration is bullish or bearish is debatable, so it is displayed but left out of the score.
