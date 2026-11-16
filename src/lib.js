@@ -42,6 +42,8 @@ export const BANDS = [
   { from: 80, to: 100, name: '극단적 탐욕', color: 'var(--greed-2)' },
 ]
 
+export const bandOf = (score) => BANDS.find((b) => score < b.to) ?? BANDS[BANDS.length - 1]
+
 export const SIGNAL_CLASS = {
   '강력 매수': 'sig-strong-buy',
   매수: 'sig-buy',

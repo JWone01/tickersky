@@ -1,0 +1,140 @@
+import { BANDS, bandOf, num, useWidth } from './lib.js'
+
+const scale = (d0, d1, r0, r1) => (v) => r0 + ((v - d0) / (d1 - d0 || 1)) * (r1 - r0)
+const extent = (arr) => {
+  const xs = arr.filter((v) => v != null)
+  return [Math.min(...xs), Math.max(...xs)]
+}
+const path = (ys, x, y) =>
+  ys.reduce((acc, v, i) => (v == null ? acc : acc + `${acc ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`), '')
+
+/** 반원 게이지 */
+export function Gauge({ score }) {
+  const W = 260, H = 150, cx = W / 2, cy = 135, R = 110, r = 80
+  const pt = (v, rad) => {
+    const a = Math.PI * (1 - v / 100)
+    return [cx + rad * Math.cos(a), cy - rad * Math.sin(a)]
+  }
+  const arc = (from, to) => {
+    const [x0, y0] = pt(from, R), [x1, y1] = pt(to, R), [x2, y2] = pt(to, r), [x3, y3] = pt(from, r)
+    return `M${x0},${y0} A${R},${R} 0 0 1 ${x1},${y1} L${x2},${y2} A${r},${r} 0 0 0 ${x3},${y3} Z`
+  }
+  const [nx, ny] = pt(score, R + 6)
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="gauge" role="img" aria-label={`심리 지수 ${score}점`}>
+      {BANDS.map((b) => (
+        <path key={b.name} d={arc(b.from + 0.6, b.to - 0.6)} fill={b.color} opacity={bandOf(score) === b ? 1 : 0.28} />
+      ))}
+      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="var(--text)" strokeWidth="3" strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r="6" fill="var(--text)" />
+    </svg>
+  )
+}
+
+/** 20일 스파크라인 */
+export function Spark({ data, w = 90, h = 28 }) {
+  if (!data?.length) return null
+  const [lo, hi] = extent(data)
+  const x = scale(0, data.length - 1, 1, w - 1), y = scale(lo, hi, h - 2, 2)
+  const color = data[data.length - 1] >= data[0] ? 'var(--up)' : 'var(--down)'
+  return (
+    <svg width={w} height={h} className="spark" aria-hidden="true">
+      <path d={path(data, x, y)} fill="none" stroke={color} strokeWidth="1.5" />
+    </svg>
+  )
+}
+
+/** 심리 지수(구간 배경) + 코스피 이중 축 차트 */
+export function HistoryChart({ dates, score, kospi }) {
+  const [ref, width] = useWidth()
+  const W = width || 600, H = 280, L = 34, R = 56, T = 10, B = 26
+  const x = scale(0, dates.length - 1, L, W - R)
+  const yS = scale(0, 100, H - B, T)
+  const [klo, khi] = extent(kospi)
+  const yK = scale(klo * 0.98, khi * 1.02, H - B, T)
+  const ticks = dates.map((d, i) => [d, i]).filter(([d], i) => i === 0 || d.slice(0, 4) !== dates[i - 1].slice(0, 4))
+  return (
+    <div ref={ref} className="chart">
+      {width > 0 && (
+        <svg width={W} height={H} role="img" aria-label="심리 지수와 코스피 추이">
+          {BANDS.map((b) => (
+            <rect key={b.name} x={L} width={W - L - R} y={yS(b.to)} height={yS(b.from) - yS(b.to)} fill={b.color} opacity="0.09" />
+          ))}
+          {[0, 20, 40, 60, 80, 100].map((v) => (
+            <text key={v} x={L - 6} y={yS(v) + 4} className="axis" textAnchor="end">{v}</text>
+          ))}
+          {[0, 0.5, 1].map((t) => {
+            const v = klo + (khi - klo) * t
+            return <text key={t} x={W - R + 6} y={yK(v) + 4} className="axis">{num(v)}</text>
+          })}
+          {ticks.map(([d, i]) => (
+            <text key={d} x={x(i)} y={H - 8} className="axis" textAnchor="middle">{d.slice(0, 4)}</text>
+          ))}
+          <path d={path(kospi, x, yK)} fill="none" stroke="var(--muted)" strokeWidth="1.2" opacity="0.8" />
+          <path d={path(score, x, yS)} fill="none" stroke="var(--accent)" strokeWidth="1.6" />
+        </svg>
+      )}
+    </div>
+  )
+}
+
+/** 종가 + 이동평균 */
+export function PriceChart({ dates, series }) {
+  const [ref, width] = useWidth()
+  const W = width || 600, H = 260, L = 8, R = 70, T = 10, B = 24
+  const all = series.flatMap((s) => s.data)
+  const [lo, hi] = extent(all)
+  const x = scale(0, dates.length - 1, L, W - R), y = scale(lo, hi, H - B, T)
+  const months = dates.map((d, i) => [d, i]).filter(([d], i) => i > 0 && d.slice(5, 7) !== dates[i - 1].slice(5, 7))
+  return (
+    <div ref={ref} className="chart">
+      {width > 0 && (
+        <svg width={W} height={H} role="img" aria-label="주가 차트">
+          {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+            const v = lo + (hi - lo) * t
+            return (
+              <g key={t}>
+                <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--line)" />
+                <text x={W - R + 6} y={y(v) + 4} className="axis">{num(v)}</text>
+              </g>
+            )
+          })}
+          {months.filter((_, i) => i % 2 === 0).map(([d, i]) => (
+            <text key={d} x={x(i)} y={H - 6} className="axis" textAnchor="middle">{d.slice(2, 7).replace('-', '.')}</text>
+          ))}
+          {series.map((s) => (
+            <path key={s.name} d={path(s.data, x, y)} fill="none" stroke={s.color} strokeWidth={s.width ?? 1.2} />
+          ))}
+        </svg>
+      )}
+    </div>
+  )
+}
+
+/** 과거 유사 국면 이후 60일 경로 */
+export function AnalogChart({ items }) {
+  const [ref, width] = useWidth()
+  const W = width || 600, H = 220, L = 40, R = 10, T = 10, B = 24
+  const n = Math.max(...items.map((a) => a.path.length))
+  const [lo, hi] = extent(items.flatMap((a) => a.path))
+  const x = scale(0, n - 1, L, W - R), y = scale(Math.min(lo, 95), Math.max(hi, 105), H - B, T)
+  return (
+    <div ref={ref} className="chart">
+      {width > 0 && (
+        <svg width={W} height={H} role="img" aria-label="유사 국면 이후 코스피 경로">
+          <line x1={L} x2={W - R} y1={y(100)} y2={y(100)} stroke="var(--muted)" strokeDasharray="3 3" />
+          {[lo, 100, hi].map((v) => (
+            <text key={v} x={L - 6} y={y(v) + 4} className="axis" textAnchor="end">{(v - 100).toFixed(0)}%</text>
+          ))}
+          {[0, 20, 40, 60].map((d) => (
+            <text key={d} x={x(d)} y={H - 6} className="axis" textAnchor="middle">+{d}일</text>
+          ))}
+          {items.map((a) => (
+            <path key={a.date} d={path(a.path, x, y)} fill="none" strokeWidth="1.3"
+              stroke={a.path[a.path.length - 1] >= 100 ? 'var(--up)' : 'var(--down)'} opacity="0.55" />
+          ))}
+        </svg>
+      )}
+    </div>
+  )
+}
