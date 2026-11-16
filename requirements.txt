@@ -1,0 +1,8 @@
+fastapi==0.163.1
+uvicorn[standard]==0.54.0
+finance-datareader==0.9.202
+pykrx==1.2.9
+pandas
+numpy
+SQLAlchemy==2.1.8
+python-dotenv==1.2.4

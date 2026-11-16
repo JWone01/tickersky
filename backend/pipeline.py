@@ -1,0 +1,64 @@
+"""수집 → 계산 → DB 저장을 한 번에 실행한다.
+
+    .venv/bin/python -m backend.pipeline
+"""
+import json
+import time
+
+import pandas as pd
+
+from . import collect, engine, krx
+from .db import engine as db
+from .env import load_env
+
+
+def main():
+    load_env()
+    t0 = time.time()
+    print("1/5 지수·종목 목록 수집")
+    indices = collect.fetch_indices()
+    listing = collect.fetch_listing()
+    universe = collect.universe_from(listing)
+    listing["in_universe"] = listing["code"].isin(universe["code"]).astype(int)
+
+    print(f"2/5 분석 대상 {len(universe)}종목 일봉 수집")
+    prices = collect.fetch_prices(universe["code"].tolist())
+
+    print("3/5 심리 지수 계산")
+    market = engine.market_frame(indices, prices)
+    raw, score = engine.components(market)
+    idx = engine.index_series(score)
+
+    print("4/5 종목 신호 계산")
+    names = listing.set_index("code")["name"]
+    signals = engine.stock_signals(prices, names, market["kospi_close"])
+    signals["reasons"] = signals["reasons"].map(lambda r: json.dumps(r, ensure_ascii=False))
+
+    fund = krx.fundamentals(market.index[-1].strftime("%Y-%m-%d"))
+    if fund is not None:
+        signals = signals.merge(fund, on="code", how="left")
+    flows = krx.investor_flows()
+
+    print("5/5 DB 저장")
+    comp_long = pd.concat([
+        pd.DataFrame({"date": raw.index, "signal": key,
+                      "raw": raw[key].values, "score": score[key].values})
+        for key, *_ in engine.SIGNALS
+    ])
+    with db.begin() as conn:
+        listing.to_sql("stocks", conn, if_exists="replace", index=False)
+        prices.to_sql("stock_prices", conn, if_exists="replace", index=False, chunksize=20000)
+        market.reset_index().to_sql("market_daily", conn, if_exists="replace", index=False)
+        comp_long.to_sql("index_components", conn, if_exists="replace", index=False)
+        idx.reset_index().to_sql("index_daily", conn, if_exists="replace", index=False)
+        signals.to_sql("stock_signals", conn, if_exists="replace", index=False)
+        if flows is not None:
+            flows.to_sql("investor_flows", conn, if_exists="replace", index=False)
+
+    last = idx.iloc[-1]
+    print(f"완료 ({time.time() - t0:.0f}초). {idx.index[-1]:%Y-%m-%d} 지수 {last.score:.1f} {last.band}"
+          f" · pykrx {'사용' if fund is not None else '미사용'}")
+
+
+if __name__ == "__main__":
+    main()

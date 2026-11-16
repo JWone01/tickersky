@@ -1,0 +1,285 @@
+"""FastAPI 서버. 파이프라인이 저장한 DB를 읽어 화면용 JSON을 돌려준다.
+
+    .venv/bin/uvicorn backend.api:app --port 5281
+"""
+import json
+import threading
+import time
+
+import FinanceDataReader as fdr
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+
+from . import collect, engine as E, pipeline
+from .db import engine as db
+from .env import load_env
+
+load_env()
+app = FastAPI(title="K-Sentiment API")
+SIGNAL_KEYS = [s[0] for s in E.SIGNALS]
+
+
+class State:
+    lock = threading.Lock()
+    refreshing = False
+
+    def load(self):
+        idx = pd.read_sql("select * from index_daily", db, parse_dates=["date"]).set_index("date")
+        market = pd.read_sql("select * from market_daily", db, parse_dates=["date"]).set_index("date")
+        comp = pd.read_sql("select * from index_components", db, parse_dates=["date"])
+        score = comp.pivot(index="date", columns="signal", values="score")[SIGNAL_KEYS]
+        raw = comp.pivot(index="date", columns="signal", values="raw")[SIGNAL_KEYS]
+        sig = pd.read_sql("select * from stock_signals", db)
+        sig["reasons"] = sig["reasons"].map(json.loads)
+        prices = pd.read_sql("select code, date, close from stock_prices", db, parse_dates=["date"])
+        try:
+            flows = pd.read_sql("select * from investor_flows", db, parse_dates=["date"])
+        except Exception:
+            flows = None
+        stocks = pd.read_sql("select * from stocks", db)
+
+        kospi = market["kospi_close"]
+        self.idx, self.market, self.score, self.raw = idx, market, score, raw
+        self.signals = sig.set_index("code")
+        self.closes = {c: g.sort_values("date") for c, g in prices.groupby("code")}
+        self.spark = {c: g["close"].iloc[-20:].round(0).tolist() for c, g in self.closes.items()}
+        self.bt = E.backtest(idx, kospi)
+        self.analogs = E.analogs(score, kospi)
+        self.flows = flows
+        self.listing_db = stocks
+        self.listing, self.listing_at = stocks, 0.0
+
+
+S = State()
+S.load()
+
+
+def live_listing():
+    """KRX 전 종목 시세. 60초 캐시, 실패하면 마지막 저장본을 쓴다."""
+    if time.time() - S.listing_at > 60:
+        try:
+            fresh = collect.fetch_listing()
+            fresh["in_universe"] = fresh["code"].isin(S.signals.index).astype(int)
+            S.listing = fresh
+        except Exception:
+            pass
+        S.listing_at = time.time()
+    return S.listing
+
+
+def r(x, n=2):
+    return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(float(x), n)
+
+
+# ---------------------------------------------------------------- 브리핑
+
+@app.get("/api/overview")
+def overview():
+    idx, m = S.idx, S.market
+    today = idx.index[-1]
+    score = float(idx["score"].iloc[-1])
+    prev = idx["score"]
+    hv = E.house_view(score, S.bt)
+
+    comps = []
+    for key, name, desc, direction in E.SIGNALS:
+        comps.append({"key": key, "name": name, "desc": desc, "direction": direction,
+                      "raw": r(S.raw[key].iloc[-1], 4), "score": r(S.score[key].iloc[-1], 1)})
+
+    listing = live_listing()
+    counts = listing["change_code"].value_counts()
+    breadth = {"up": int(counts.get(1, 0)), "flat": int(counts.get(3, 0)), "down": int(counts.get(2, 0))}
+    breadth["up_pct"] = r(breadth["up"] / max(1, breadth["up"] + breadth["down"]) * 100)
+
+    kospi = listing[listing["market"] == "KOSPI"]
+    top10 = kospi.nlargest(10, "marcap")
+    total = kospi["amount"].sum()
+    parts = [{"name": n, "share": r(a / total * 100, 1)}
+             for n, a in zip(top10["name"].iloc[:2], top10["amount"].iloc[:2])]
+    parts.append({"name": "그 외 상위 8종목", "share": r(top10["amount"].iloc[2:].sum() / total * 100, 1)})
+    parts.append({"name": "나머지", "share": r(100 - sum(p["share"] for p in parts), 1)})
+
+    def mkt(col):
+        s = m[col]
+        return {"close": r(s.iloc[-1]), "change_pct": r((s.iloc[-1] / s.iloc[-2] - 1) * 100),
+                "from_high_pct": r((s.iloc[-1] / s.iloc[-252:].max() - 1) * 100, 1)}
+
+    amount = m["kospi_amount"] + m["kosdaq_amount"]
+    flows = None
+    if S.flows is not None and len(S.flows):
+        last = S.flows[S.flows["date"] == S.flows["date"].max()]
+        flows = [{"market": x.market, "foreign": r(x.foreign / 1e8, 0), "inst": r(x.inst / 1e8, 0),
+                  "indiv": r(x.indiv / 1e8, 0)} for x in last.itertuples()]
+
+    return {
+        "asof": today.strftime("%Y-%m-%d"),
+        "score": r(score, 1),
+        "band": hv["band"],
+        "change_1d": r(score - prev.iloc[-2], 1),
+        "change_1w": r(score - prev.iloc[-6], 1),
+        "change_1m": r(score - prev.iloc[-21], 1),
+        "kospi": mkt("kospi_close"),
+        "kosdaq": mkt("kosdaq_close"),
+        "amount": {"today": r(amount.iloc[-1] / 1e12, 1), "avg20": r(amount.iloc[-20:].mean() / 1e12, 1)},
+        "house_view": hv,
+        "components": comps,
+        "breadth": breadth,
+        "concentration": {"top10": r(top10["amount"].sum() / total * 100, 1), "parts": parts},
+        "size_season": r(S.score["risk_appetite"].iloc[-1], 0),
+        "flows": flows,
+        "briefing": briefing(score, hv, comps),
+    }
+
+
+def briefing(score, hv, comps):
+    k = S.market["kospi_close"]
+    chg = (k.iloc[-1] / k.iloc[-2] - 1) * 100
+    weakest = min(comps, key=lambda c: c["score"])
+    strongest = max(comps, key=lambda c: c["score"])
+    b, base = hv["band_stats"], hv["base_stats"]
+    lines = [
+        f"코스피 {k.iloc[-1]:,.0f} ({chg:+.2f}%). 심리 지수 {score:.0f}점, '{hv['band']}' 구간입니다.",
+        f"가장 약한 지표는 {weakest['name']}({weakest['score']:.0f}점), 가장 강한 지표는 "
+        f"{strongest['name']}({strongest['score']:.0f}점)입니다.",
+        f"2015년 이후 '{hv['band']}' 구간이던 {b['days']}일의 20일 뒤 코스피 평균 수익률은 {b['avg20']:+.2f}%로, "
+        f"전체 평균 {base['avg20']:+.2f}%와 {hv['excess20']:+.2f}%p 차이입니다.",
+    ]
+    a = S.analogs
+    up = sum(1 for x in a if x["fwd20"] > 0)
+    med = float(np.median([x["fwd20"] for x in a]))
+    lines.append(f"지표 구성이 가장 비슷했던 과거 {len(a)}일 중 {up}일은 20일 뒤 코스피가 올랐습니다(중간값 {med:+.1f}%).")
+    return lines
+
+
+@app.get("/api/history")
+def history(days: int = 750):
+    idx = S.idx.iloc[-days:]
+    k = S.market["kospi_close"].reindex(idx.index)
+    return {"dates": [d.strftime("%Y-%m-%d") for d in idx.index],
+            "score": [r(x, 1) for x in idx["score"]], "kospi": [r(x) for x in k]}
+
+
+@app.get("/api/analogs")
+def analogs():
+    return {"today": S.idx.index[-1].strftime("%Y-%m-%d"), "items": S.analogs}
+
+
+@app.get("/api/backtest")
+def backtest():
+    return {"rows": S.bt, "start": S.idx.index[0].strftime("%Y-%m-%d"),
+            "end": S.idx.index[-1].strftime("%Y-%m-%d")}
+
+
+# ---------------------------------------------------------------- 시세판 · 종목
+
+def signal_fields(code):
+    if code not in S.signals.index:
+        return {}
+    s = S.signals.loc[code]
+    out = {"score": r(s["score"], 0), "signal": s["signal"], "rsi": r(s["rsi"], 0)}
+    for k in ("per", "pbr", "div"):
+        if k in s.index:
+            out[k] = r(s[k])
+    return out
+
+
+@app.get("/api/board")
+def board(market: str = "ALL", q: str = "", scope: str = "universe", limit: int = 300):
+    df = live_listing()
+    if market in ("KOSPI", "KOSDAQ"):
+        df = df[df["market"] == market]
+    if q:
+        df = df[df["name"].str.contains(q, case=False, regex=False) | df["code"].str.startswith(q)]
+    elif scope == "universe":
+        df = df[df["code"].isin(S.signals.index)]
+    df = df.sort_values("marcap", ascending=False).head(limit)
+    rows = []
+    for x in df.itertuples():
+        rows.append({"code": x.code, "name": x.name, "market": x.market, "close": x.close,
+                     "change": x.change, "change_pct": x.change_pct, "amount": r(x.amount / 1e8, 0),
+                     "marcap": r(x.marcap / 1e12, 2), "spark": S.spark.get(x.code),
+                     **signal_fields(x.code)})
+    return {"rows": rows, "updated": time.strftime("%H:%M:%S", time.localtime(S.listing_at))}
+
+
+@app.get("/api/stock/{code}")
+def stock(code: str):
+    if code in S.closes:
+        g = S.closes[code].set_index("date")["close"]
+    else:
+        try:
+            g = fdr.DataReader(code, (pd.Timestamp.today() - pd.Timedelta(days=550)).strftime("%Y-%m-%d"))["Close"]
+        except Exception:
+            raise HTTPException(404, "종목을 찾을 수 없습니다")
+        if g.empty:
+            raise HTTPException(404, "종목을 찾을 수 없습니다")
+    ma = {n: g.rolling(n).mean() for n in (20, 60, 120)}
+    tail = g.iloc[-250:]
+    info = live_listing().set_index("code")
+    meta = info.loc[code] if code in info.index else None
+    detail = None
+    if code in S.signals.index:
+        s = S.signals.loc[code]
+        detail = {k: (s[k] if isinstance(s[k], str) else r(s[k], 1))
+                  for k in s.index if k not in ("reasons",)}
+        detail["reasons"] = s["reasons"]
+    return {
+        "code": code,
+        "name": meta["name"] if meta is not None else code,
+        "market": meta["market"] if meta is not None else None,
+        "close": float(meta["close"]) if meta is not None else float(g.iloc[-1]),
+        "change_pct": r(meta["change_pct"]) if meta is not None else None,
+        "marcap": r(meta["marcap"] / 1e12, 2) if meta is not None else None,
+        "dates": [d.strftime("%Y-%m-%d") for d in tail.index],
+        "close_series": [r(x, 0) for x in tail],
+        "ma20": [r(x, 0) for x in ma[20].iloc[-250:]],
+        "ma60": [r(x, 0) for x in ma[60].iloc[-250:]],
+        "ma120": [r(x, 0) for x in ma[120].iloc[-250:]],
+        "signal": detail,
+    }
+
+
+@app.get("/api/picks")
+def picks():
+    s = S.signals.reset_index()
+
+    def pack(df):
+        return [{"code": x.code, "name": x.name, "close": x.close, "score": r(x.score, 0),
+                 "signal": x.signal, "rsi": r(x.rsi, 0), "ret20": r(x.ret20, 1), "mom6": r(x.mom6, 1),
+                 "rs3": r(x.rs3, 1), "vol60": r(x.vol60, 0), "from_high": r(x.from_high, 1),
+                 "trend": int(x.trend), "reasons": x.reasons, "spark": S.spark.get(x.code),
+                 **{k: r(getattr(x, k)) for k in ("per", "pbr", "div") if hasattr(x, k)}}
+                for x in df.itertuples()]
+
+    buys = s[s["signal"].isin(["강력 매수", "매수"])].sort_values("score", ascending=False)
+    sells = s[s["signal"].isin(["매도", "비중 축소"])].sort_values("score")
+    hot = s[(s["rsi"] >= 75)].sort_values("rsi", ascending=False)
+    counts = s["signal"].value_counts().to_dict()
+    return {"asof": S.idx.index[-1].strftime("%Y-%m-%d"), "universe": len(s),
+            "counts": {k: int(v) for k, v in counts.items()},
+            "buys": pack(buys.head(15)), "sells": pack(sells.head(15)), "overheated": pack(hot.head(8))}
+
+
+# ---------------------------------------------------------------- 갱신
+
+@app.post("/api/refresh")
+def refresh():
+    if S.refreshing:
+        return {"status": "running"}
+
+    def job():
+        S.refreshing = True
+        try:
+            pipeline.main()
+            S.load()
+        finally:
+            S.refreshing = False
+
+    threading.Thread(target=job, daemon=True).start()
+    return {"status": "started"}
+
+
+@app.get("/api/status")
+def status():
+    return {"refreshing": S.refreshing, "asof": S.idx.index[-1].strftime("%Y-%m-%d")}

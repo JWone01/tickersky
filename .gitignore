@@ -7,3 +7,13 @@ dist
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+dist-ssr
+*.local
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# 생성 데이터 (python -m backend.pipeline 으로 재생성)
+data/*.db

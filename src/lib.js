@@ -1,0 +1,51 @@
+import { useEffect, useRef, useState } from 'react'
+
+export function useApi(path, deps = []) {
+  const [state, setState] = useState({ data: null, error: null, loading: true })
+  useEffect(() => {
+    let alive = true
+    setState((s) => ({ ...s, loading: true }))
+    fetch(path)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
+      .then((data) => alive && setState({ data, error: null, loading: false }))
+      .catch((error) => alive && setState({ data: null, error, loading: false }))
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, ...deps])
+  return state
+}
+
+export function useWidth() {
+  const ref = useRef(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    if (!ref.current) return
+    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)))
+    ro.observe(ref.current)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width]
+}
+
+const nf0 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
+const nf2 = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+export const num = (v, d = 0) => (v == null ? '–' : d ? nf2.format(v) : nf0.format(v))
+export const pct = (v, d = 2) => (v == null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`)
+export const tone = (v) => (v == null || v === 0 ? 'flat' : v > 0 ? 'up' : 'down')
+
+export const BANDS = [
+  { from: 0, to: 20, name: '극단적 공포', color: 'var(--fear-2)' },
+  { from: 20, to: 40, name: '공포', color: 'var(--fear-1)' },
+  { from: 40, to: 60, name: '중립', color: 'var(--neutral)' },
+  { from: 60, to: 80, name: '탐욕', color: 'var(--greed-1)' },
+  { from: 80, to: 100, name: '극단적 탐욕', color: 'var(--greed-2)' },
+]
+
+export const SIGNAL_CLASS = {
+  '강력 매수': 'sig-strong-buy',
+  매수: 'sig-buy',
+  보유: 'sig-hold',
+  '비중 축소': 'sig-reduce',
+  매도: 'sig-sell',
+}
