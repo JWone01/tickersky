@@ -23,7 +23,8 @@ KOSPI_INDEX = "1001"
 
 # 업종 지수가 아닌 묶음·전략 지수를 거르는 단어
 _NOT_SECTOR = ("코스피", "KRX", "KOSPI", "200", "100", "50", "대형", "중형", "소형", "배당", "ESG",
-               "레버리지", "인버스", "선물", "커버드", "TR", "동일가중", "밸류", "성장", "우선주", "제조업")
+               "레버리지", "인버스", "선물", "커버드", "TR", "동일가중", "밸류", "성장", "우선주")
+_NOT_SECTOR_EXACT = {"제조"}
 
 
 def enabled():
@@ -125,7 +126,7 @@ def sector_changes(asof):
         out["chg_1w"] = None
     out.index.name = "name"
     out = out.reset_index()
-    out = out[~out["name"].astype(str).str.contains("|".join(_NOT_SECTOR))]
+    out = out[~out["name"].astype(str).str.contains("|".join(_NOT_SECTOR)) & ~out["name"].isin(_NOT_SECTOR_EXACT)]
     return out.reset_index(drop=True) if len(out) else None
 
 
@@ -152,21 +153,43 @@ def shorting(start=date(2019, 1, 1)):
     return pd.concat(frames, ignore_index=True)
 
 
-# ---------------------------------------------------------------- 종목 지표
+# ---------------------------------------------------------------- 종목 지표 (투자매력도용)
 
-def fundamentals(asof):
-    """asof 날짜(YYYY-MM-DD)의 전 종목 PER·PBR·배당수익률."""
+def stock_fundamentals(day, day_1y):
+    """전 종목 재무 지표. day·day_1y는 거래일(YYYY-MM-DD). 열: code, per, pbr, div, eps, bps, eps_1y"""
     if not enabled():
         return None
     stock = _stock()
-    day = asof.replace("-", "")
-    frames = []
-    for market in ("KOSPI", "KOSDAQ"):
-        df = _safe(stock.get_market_fundamental, day, market=market)
-        if df is None:
-            return None
-        frames.append(df[["PER", "PBR", "DIV"]])
-    df = pd.concat(frames)
-    df.columns = ["per", "pbr", "div"]
+    now = _safe(stock.get_market_fundamental, day.replace("-", ""), market="ALL")
+    if now is None:
+        return None
+    ago = _safe(stock.get_market_fundamental, day_1y.replace("-", ""), market="ALL")
+    df = now[["PER", "PBR", "DIV", "EPS", "BPS"]].copy()
+    df.columns = ["per", "pbr", "div", "eps", "bps"]
+    df["eps_1y"] = ago["EPS"].reindex(df.index) if ago is not None else None
+    df.index.name = "code"
+    return df.reset_index()
+
+
+def stock_flows(start, last):
+    """종목별 외국인·기관 순매수 금액(원). start~last는 최근 약 20거래일, last는 마지막 거래일.
+    열: code, foreign_20d, inst_20d, foreign_1d, inst_1d"""
+    if not enabled():
+        return None
+    stock = _stock()
+    a, b = start.replace("-", ""), last.replace("-", "")
+    cols = {}
+    for key, investor in (("foreign", "외국인"), ("inst", "기관합계")):
+        for span, frm in (("20d", a), ("1d", b)):
+            parts = []
+            for market in ("KOSPI", "KOSDAQ"):
+                df = _safe(stock.get_market_net_purchases_of_equities, frm, b, market, investor)
+                if df is not None:
+                    parts.append(df["순매수거래대금"])
+            if parts:
+                cols[f"{key}_{span}"] = pd.concat(parts)
+    if not cols:
+        return None
+    df = pd.DataFrame(cols)
     df.index.name = "code"
     return df.reset_index()

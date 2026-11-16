@@ -1,169 +1,196 @@
-# K-Sentiment Index
+# K-Sentiment
 
-**A fear–greed style sentiment index for the Korean stock market, with a backtest that checks whether it actually means anything.**
+**한국 증시의 분위기를 0~100점으로 요약하고, 종목별 투자매력도를 공개된 규칙으로 매기는 웹 서비스**
 
-> **Status (2026-11-17):** runs locally end to end (data collection → index → API → web UI). Not deployed yet, and daily collection is still triggered by hand. One known data bias in the Breadth signal is being fixed (see [Known limitations](#known-limitations)).
-
-### Result in one paragraph
-
-From 2015-03 to 2026-11 (2,871 trading days), **no sentiment band was followed by a 20-day KOSPI return that differs clearly from the all-days baseline.** Every band's gap is within about two standard errors. The one hint is in the tails: after Extreme Fear the market was up 20 days later 66% of the time, versus 46% after Extreme Greed (baseline 56%), but those two bands hold only about 8 and 5 independent 20-day windows. So the index is useful as a **summary of today's mood**, not as a forecast. The web UI says this in plain language.
+> **현재 상태 (2026-11-17)** · 내 컴퓨터에서 처음부터 끝까지 동작합니다(수집 → 계산 → API → 화면). 아직 배포 전이고, 데이터 갱신은 화면의 "새로고침" 버튼이나 명령어로 직접 실행합니다.
 
 ---
 
-## Why
+## 한눈에 보기
 
-US investors can glance at a fear–greed index to read the market's mood. Korea has no public equivalent. To get a feel for KOSPI/KOSDAQ, you check the index chart, advancing vs. declining stocks, turnover and small-cap momentum on separate sites, then combine them by gut feeling.
-
-Most "sentiment indicators" floating around online also share two problems: the formula is hidden, and nobody shows whether the number ever predicted anything.
-
-This project builds a transparent index from five public market signals, recomputes it over ten years of history, and reports what happened to the market after each score range, including when the answer is "nothing special".
-
-## What it does
-
-The web UI is in Korean and written for everyday retail investors: no jargon, five-step labels and one plain sentence per signal. The exact definitions live in this README.
-
-| Tab | What it shows |
+| 질문 | 답 |
 |---|---|
-| 오늘의 시장 (Today) | Gauge with today's score and band, a four-line briefing, KOSPI/KOSDAQ close, advancers vs. decliners, the five signals in plain language, score history next to KOSPI, and the 10 most similar past days with what KOSPI did next |
-| 과거 검증 (Backtest) | Average 1-week / 1-month / 3-month KOSPI return after each band, win rate, and whether each band differs clearly from the baseline or is within chance |
-| 종목 흐름 (Stock trends) | Top ~180 stocks by market cap grouped into five **descriptive** trend labels (강한 상승세 → 강한 약세) based on moving-average alignment, 6-month return and relative strength vs. KOSPI. These describe the past trend only. They are not buy/sell calls and have not been backtested. |
-| 오늘의 시장 → KRX extras | Four optional cards, shown only when a KRX account is configured: **who bought and sold** (net buying by foreigners, institutions and individuals, today and over 20 days), **is the market cheap or expensive** (KOSPI price-to-book vs. its own history since 2015, plus P/E and dividend yield), **which sectors moved** (KOSPI sector indices, today and 1 week), and **short-selling activity** (short-sale value as a share of total trading value, last year). None of these feed the score. |
-| 시세 (Market board) | All listed stocks with search and sort; click any stock for a one-year chart with 20/60/120-day averages |
+| 무엇을 보여주나요? | ① 오늘 시장 분위기 점수(공포 ~ 탐욕) ② 종목별 투자매력도(점수·등급·순위) ③ 분위기 점수가 과거에 의미가 있었는지 검증한 결과 |
+| 누구를 위한 건가요? | 퇴근 후 10분 동안 시장을 훑어보는 개인 투자자 |
+| 검증 결과는요? | 분위기 점수와 **한 달 뒤 코스피 수익률 사이에 뚜렷한 관계는 없었습니다.** 앞날을 맞히는 도구가 아니라 **지금 분위기를 요약하는 도구**로 봐야 합니다. ([자세히](#검증-결과)) |
+| 매매를 권하나요? | 아니요. 모든 점수는 공개된 규칙으로 계산한 참고 정보입니다. |
 
-## How the index works
+---
 
-| # | Signal | Definition | High value means | UI name |
-|---|---|---|---|---|
-| 1 | Breadth | Advancers ÷ (advancers + decliners), 10-day mean. **Currently computed over the ~180-stock universe, not the whole market (see limitations).** | Greed | 오르는 종목 수 |
-| 2 | Momentum | KOSPI close vs. its 125-day moving average (% gap) | Greed | 주가 흐름 |
-| 3 | Volatility | KOSPI 20-day realized volatility, annualized (scored inversely) | Fear | 시장 안정감 |
-| 4 | Risk appetite | KOSDAQ 20-day return − KOSPI 20-day return | Greed | 중소형주 분위기 |
-| 5 | Turnover | 20-day avg. trading value ÷ 120-day avg. trading value | Greed | 거래 활발함 |
+## 화면 구성
 
-- **Normalization:** each signal becomes its percentile rank within the trailing 252 trading days, using only data available on that day.
-- **Relative, not absolute:** because each score is a rank against the trailing year, an extreme raw value can still land mid-range after an extreme year. Example: on 2026-11-16 KOSPI 20-day volatility was 54% annualized (normally 15–20%), yet it scored 40 because the prior year had been even more turbulent.
-- **Aggregation:** equal-weighted mean of the five scores. Weights are fixed rather than fitted to the backtest, which keeps them from being overfit.
-- **Bands:** 0–20 Extreme Fear · 20–40 Fear · 40–60 Neutral · 60–80 Greed · 80–100 Extreme Greed
-- **Display:** the UI shows each signal as a five-step level (매우 나쁨 → 매우 좋음, 20 points each) plus one sentence, not the percentile.
-- **Context metric (not scored):** share of KOSPI trading value going to the top 10 stocks by market cap. Whether concentration is bullish or bearish is debatable, so it stays out of the score.
+| 탭 | 내용 |
+|---|---|
+| **상단 지수 띠** | 코스피·코스닥 지수와 등락률, 오늘의 시장 분위기 점수. 모든 화면에서 보입니다. |
+| **홈** | 분위기 게이지와 4줄 요약 · 코스피/코스닥 종가와 **개인·외국인·기관 순매수(억원)** · 오른/내린 종목 수 · 누가 사고 팔았나 · 시장이 비싼가 싼가 · 업종별 등락 · 공매도 동향 · 분위기를 만든 5가지 이유 · 분위기 추이 차트 · 지금과 비슷했던 과거 |
+| **종목** | 증권·코인 거래소 웹 화면처럼 **오른쪽에 종목 목록, 왼쪽에 선택한 종목 상세**를 둡니다. 휴대폰에서는 목록을 누르면 상세가 전체 화면으로 열립니다. |
+| **과거 검증** | 분위기 구간별로 일주일·한 달·석 달 뒤 코스피 수익률, 상승 확률, 평소와의 차이가 우연 범위인지 |
 
-## Validation
+### 종목 탭
 
-Period: 2015-03-06 → 2026-11-16, KOSPI close-to-close forward returns.
+- **목록**: 검색 · 전체/코스피/코스닥 · 정렬 칩(투자매력도순, 거래대금 상위, 시가총액, 상승, 하락, 거래량 상위). 등락은 ▲(빨강)/▼(파랑), 시가총액은 "816조 6,905억"처럼 표시합니다.
+- **상세 상단**: 현재가, "어제보다 ▼96,000 (−7.89%)", 시가·고가·저가·거래량·거래대금·시가총액, 투자매력도 등급
+- **차트**: 일봉 캔들, 이동평균선 5·20·60·120일, 거래량 막대, 기간 내 최고·최저 표시, 3개월/6개월/1년 전환, 마우스를 올리면 그날의 시가·고가·저가·종가·거래량
+- **투자매력도**: 점수 · 등급 · 전체 순위 → 재무 / 차트 / 수급 분석 점수와 근거 숫자 → 최근 주가 흐름 설명
+- **종목정보**: 시장, 시가총액, 1년 최고·최저가, PER, PBR, 배당수익률, ROE
 
-| Band | Days | Avg. 5d | Avg. 20d | Avg. 60d | 20d win rate | Indep. 20d windows | Gap vs. baseline (20d) | Clear? |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| 0–20 Extreme Fear | 163 | +0.36% | +1.20% | +0.58% | 65.6% | 8.2 | +0.27 pp | No |
-| 20–40 Fear | 743 | −0.04% | +0.40% | +1.40% | 54.5% | 36.1 | −0.52 pp | No |
-| 40–60 Neutral | 1,051 | +0.27% | +1.14% | +3.79% | 56.5% | 52.5 | +0.22 pp | No |
-| 60–80 Greed | 811 | +0.40% | +1.00% | +3.92% | 57.3% | 40.5 | +0.07 pp | No |
-| 80–100 Extreme Greed | 103 | +0.01% | +1.31% | +2.97% | 45.6% | 5.2 | +0.39 pp | No |
-| **All days (baseline)** | 2,871 | +0.22% | +0.92% | +3.03% | 56.4% | 142.6 | – | – |
+---
 
-**How "Clear?" is decided:** 20-day windows overlap, so a band with *n* days is treated as only *n* ÷ 20 independent observations. A gap counts as clear when it exceeds two standard errors (std. of the band's 20-day returns ÷ √(n ÷ 20)). This is deliberately conservative. The same rule drives the wording in the UI briefing ("평소와 뚜렷한 차이는 없었어요").
+## 투자매력도 계산 규칙
 
-**Similar-days panel:** the UI also lists the 10 past days whose five signal scores were closest to today's. With 10 cases the sampling error is about ±16 percentage points, so the briefing only calls the result different when it is more than 20 points away from the 56% baseline win rate.
+**대상**: 코스피 시가총액 상위 120종목 + 코스닥 상위 60종목(현재 179종목)
 
-## Known limitations
+각 지표를 **대상 종목 안에서의 백분위(0~100)** 로 바꾼 뒤 평균합니다. 즉 점수는 절대 평가가 아니라 **대상 종목끼리의 상대 순위**입니다. 값이 없는 지표는 중간(50)으로 봅니다. 가중치는 과거 수익률에 맞춰 조정하지 않았습니다(과적합 방지).
 
-1. **Breadth uses a survivorship-biased universe (fix pending).** Advancers/decliners are counted over today's top 120 KOSPI + top 60 KOSDAQ stocks by market cap, applied back to 2015. Choosing stocks by 2026 market cap leaks future information into the past and excludes delisted names. The fix is to use whole-market daily advance/decline counts; the data source for that history is being evaluated. The validation table above will be recomputed afterwards.
-2. **Small, overlapping sample.** One market, about ten years, overlapping forward windows. The extreme bands have only 5–8 independent observations.
-3. **Stock trend labels are not validated.** They summarize past price behavior and carry no backtest.
-4. **No automated tests or CI yet.**
-5. **`POST /api/refresh` is unauthenticated.** It must be protected or removed before any public deployment.
-6. **KRX extras are untested against live data.** They were built from the pykrx documentation and checked with mock responses in the documented format, because no KRX account was available during development. The first run with real credentials should be checked. Sector cards rely on filtering out non-sector indices by name. The valuation card uses price-to-book because KOSPI P/E swings with earnings cycles. Short-selling was banned from 2023-11-06 to 2025-03-30, so that period shows near-zero values.
-7. **Data licensing.** Prices come from public KRX data through FinanceDataReader/pykrx, which is fine for personal and educational use. Redistributing KRX market data in a public or commercial service requires a separate KRX data license.
-
-## Changes from the original plan
-
-The original plan is in [docs/PRD.md](docs/PRD.md). What actually shipped differs as follows:
-
-| Plan | Now | Note |
+| 분석 | 지표 | 좋은 방향 |
 |---|---|---|
-| pykrx as the main data source | FinanceDataReader is the main source; pykrx is optional | pykrx needs a KRX login, so it only adds the extra cards when `KRX_ID`/`KRX_PW` are set |
-| MySQL 8 | SQLite file by default; MySQL via `DATABASE_URL` | No database server needed to run locally |
-| Daily GitHub Actions cron at 18:00 KST | Manual: the refresh button or the CLI command | Scheduling is still on the roadmap |
-| Accounts and alerts | Not started | Deferred |
-| (not planned) | Stock trend and market board tabs | Added during development; kept strictly descriptive because the PRD rules out buy/sell recommendations |
+| **재무** | 이익 대비 주가(PER) | 낮을수록. 적자면 0점 |
+| | 재산 대비 주가(PBR) | 낮을수록 |
+| | ROE (주당순이익 ÷ 주당순자산) | 높을수록 |
+| | 주당순이익(EPS) 1년 증가율 | 높을수록 |
+| | 배당수익률 | 높을수록 |
+| **차트** | 이동평균선 배열 (종가 > 20일선, 종가 > 60일선, 20일선 > 60일선, 60일선 > 120일선, 각 25점) | 높을수록 |
+| | 최근 6개월 수익률 (마지막 1개월 제외) | 높을수록 |
+| | 코스피 대비 3개월 상대 수익률 | 높을수록 |
+| | 최근 20일 거래량 ÷ 120일 평균 거래량 | 높을수록 |
+| **수급** | 최근 20거래일 외국인 순매수 ÷ 시가총액 | 높을수록 |
+| | 최근 20거래일 기관 순매수 ÷ 시가총액 | 높을수록 |
 
-## Architecture
+- **종합 점수** = 재무·차트·수급 점수의 단순 평균
+- **등급**: A+ 90점 이상 · A 80 · B+ 70 · B 60 · C+ 50 · C 40 · C− 30 · D 30점 미만
+- **순위**: 종합 점수 기준, 대상 종목 안에서의 순위
+- **점수 변화**: 매일 계산 결과를 `stock_score_history`에 쌓습니다. 이틀 이상 쌓이면 상세 화면에 추이 그래프가 나옵니다.
+- **검증 안 됨**: 투자매력도가 높은 종목이 실제로 더 올랐는지는 아직 백테스트하지 않았습니다.
+
+---
+
+## 시장 분위기 점수 계산 규칙
+
+| # | 지표 | 계산 | 화면 이름 |
+|---|---|---|---|
+| 1 | 시장 폭 | 상승 종목 ÷ (상승 + 하락), 10일 평균. **현재는 분석 대상 약 180종목 기준**([한계](#알려진-한계) 1번) | 오르는 종목 수 |
+| 2 | 모멘텀 | 코스피 종가의 125일 이동평균 대비 괴리율 | 주가 흐름 |
+| 3 | 변동성 | 코스피 20일 변동성, 연율 환산. 높을수록 공포 | 시장 안정감 |
+| 4 | 위험 선호 | 코스닥 20일 수익률 − 코스피 20일 수익률 | 중소형주 분위기 |
+| 5 | 거래 열기 | 20일 평균 거래대금 ÷ 120일 평균 거래대금 | 거래 활발함 |
+
+- 각 지표를 **최근 1년(252거래일) 안에서의 백분위**로 바꾸고, 다섯 개를 단순 평균합니다. 그날까지의 데이터만 씁니다.
+- **구간**: 0–20 극단적 공포 · 20–40 공포 · 40–60 중립 · 60–80 탐욕 · 80–100 극단적 탐욕
+- **상대 점수라는 점에 주의하세요.** 지난 1년이 크게 출렁였다면 높은 변동성도 중간 점수가 나옵니다. 예를 들어 2026-11-16 코스피 변동성은 연 54%(평소 15~20%)였지만 40점이었습니다.
+- 화면에서는 백분위 대신 "매우 나쁨 ~ 매우 좋음" 5단계와 쉬운 문장으로 보여줍니다.
+
+### 홈의 참고 카드 (점수에 넣지 않음)
+
+| 카드 | 계산 |
+|---|---|
+| 누가 사고 팔았나 | 코스피·코스닥 외국인(외국인합계)·기관합계·개인 순매수 금액. 오늘, 최근 20일 |
+| 비싼가 싼가 | 코스피 PBR이 2015년 이후 몇 번째 백분위인지 → 매우 싼 편 ~ 매우 비싼 편. PER은 이익 변동이 커서 판단 기준에서 뺐습니다. |
+| 업종별 등락 | 코스피 업종 지수의 오늘·1주 등락률 |
+| 공매도 동향 | 공매도 거래대금 ÷ 전체 거래대금, 최근 20일 평균과 1년 평균 비교. KRX가 이틀 늦게 공개합니다. 2023-11-06 ~ 2025-03-30은 공매도 금지 기간입니다. |
+
+---
+
+## 검증 결과
+
+기간: 2015-03-06 ~ 2026-11-16 (2,871거래일), 코스피 종가 기준
+
+| 분위기 | 일수 | 일주일 뒤 | 한 달 뒤 | 석 달 뒤 | 한 달 뒤 오른 확률 | 독립 표본 | 평소와 차이 (한 달) | 뚜렷한가 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 극단적 공포 | 163 | +0.36% | +1.20% | +0.58% | 65.6% | 8.2 | +0.27%p | 아니요 |
+| 공포 | 743 | −0.03% | +0.41% | +1.42% | 54.6% | 36.1 | −0.52%p | 아니요 |
+| 중립 | 1,051 | +0.26% | +1.14% | +3.79% | 56.5% | 52.5 | +0.22%p | 아니요 |
+| 탐욕 | 812 | +0.39% | +0.99% | +3.91% | 57.1% | 40.6 | +0.07%p | 아니요 |
+| 극단적 탐욕 | 102 | +0.01% | +1.34% | +2.95% | 46.1% | 5.1 | +0.41%p | 아니요 |
+| **평소 (전체)** | 2,871 | +0.22% | +0.92% | +3.03% | 56.4% | 142.6 | – | – |
+
+- **"뚜렷한가" 판단 방법**: 한 달 수익률 구간은 서로 겹치므로 독립 표본을 "일수 ÷ 20"으로 보수적으로 잡고, 평소와의 차이가 표준오차의 2배를 넘을 때만 뚜렷하다고 봅니다.
+- **해석**: 다섯 구간 모두 우연 범위입니다. 양 끝 구간의 상승 확률(66% 대 46%)에 힌트가 있지만, 독립 표본이 5~8개뿐이라 결론을 내릴 수 없습니다.
+
+---
+
+## 알려진 한계
+
+1. **시장 폭 지표의 생존 편향 (수정 예정)**: 오늘 기준 시가총액 상위 종목만으로 2015년까지 거슬러 계산합니다. 상장폐지 종목이 빠지고 미래 정보가 섞입니다. KRX에서 날짜별 전 종목 데이터(`get_market_ohlcv(날짜, market="ALL")`, 상장폐지 종목 포함)를 받아 고칠 예정이고, 고친 뒤 검증 표를 다시 계산합니다. 투자매력도 대상 종목도 같은 이유로 "오늘 기준"입니다.
+2. **가격 기준이 두 가지**: 목록과 상세 상단의 현재가는 **KRX 공식 종가**이고, 차트 일봉은 넥스트레이드(NXT)를 합친 **통합 시세**일 수 있습니다. 예를 들어 2026-11-16 SK하이닉스는 KRX 1,120,000원, 통합 1,118,000원이었습니다. 증권 앱과 몇 원씩 다를 수 있습니다.
+3. **투자매력도는 검증하지 않았습니다.** 상대 순위일 뿐이며, 과거에 수익률을 예측했는지는 확인하지 않았습니다.
+4. **법적 검토 필요**: 불특정 다수에게 종목별 점수·등급을 공개하는 것은 유사투자자문업 신고 대상인지 공개 배포 전에 확인해야 합니다.
+5. **표본이 작습니다**: 한 시장, 약 10년, 서로 겹치는 수익률 구간입니다.
+6. **운영**: 자동 테스트와 CI가 없고, `POST /api/refresh`에 인증이 없습니다. 공개 배포 전에 막아야 합니다.
+7. **데이터 이용권**: KRX 데이터는 개인·학습 목적으로 사용합니다. 공개·상업 서비스로 재배포하려면 KRX 시세 이용 계약이 필요합니다.
+
+---
+
+## 실행 방법
+
+필요한 것: Python 3.11 이상, Node 20 이상, (선택) [KRX 정보데이터시스템](https://data.krx.co.kr) 무료 계정
+
+```bash
+# 1. 설치
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+npm install
+
+# 2. (선택) KRX 계정 설정: 재무·수급·업종·공매도 데이터를 받으려면 필요합니다
+cp .env.sample .env      # KRX_ID, KRX_PW 입력. .env는 git에 올라가지 않습니다
+
+# 3. 데이터 수집 (약 2분, KRX 요청은 1초 간격)
+.venv/bin/python -m backend.pipeline
+
+# 4. 실행 (터미널 두 개)
+.venv/bin/uvicorn backend.api:app --port 5281
+npm run dev              # → http://127.0.0.1:5280
+```
+
+KRX 계정이 없으면 재무·수급 점수와 홈의 참고 카드 4개가 빠지고, 투자매력도는 차트 점수만으로 계산됩니다.
+
+---
+
+## 구조
 
 ```mermaid
 flowchart LR
-    SRC[(KRX public data<br/>via FinanceDataReader)] -->|manual refresh / CLI| ETL[Python collector]
-    KRX2[(pykrx, optional)] --> ETL
-    ETL --> CALC[Index, backtest,<br/>stock trends · pandas]
-    CALC --> DB[(SQLite or MySQL)]
+    FDR[(FinanceDataReader<br/>지수·시세·일봉)] --> P[수집·계산<br/>pandas]
+    KRX[(KRX 정보데이터시스템<br/>pykrx · 로그인 필요)] --> P
+    P --> DB[(SQLite<br/>또는 MySQL)]
     DB --> API[FastAPI :5281]
     API --> WEB[React + Vite :5280]
 ```
 
-The API reads stored results from the database. The only live call is the market board's current-price list, cached for 60 seconds, which falls back to the last stored copy if the source is down.
-
-### Data model
-
-| Table | Purpose |
+| 테이블 | 내용 |
 |---|---|
-| `market_daily` | KOSPI/KOSDAQ close and trading value, advancers/decliners per day |
-| `index_components` | Raw value and 0–100 score of each signal per day |
-| `index_daily` | Final daily score and band |
-| `stocks` | Latest listing of all KOSPI/KOSDAQ stocks (price, change, market cap) |
-| `stock_prices` | Daily OHLCV for the analysis universe (~180 stocks) since 2013 |
-| `stock_signals` | Latest trend label, score and plain-language reasons per stock |
-| `investor_flows` | Net buying by foreigners/institutions/individuals, last 60 days (KRX login) |
-| `market_valuation` | KOSPI P/E, P/B, dividend yield per day since 2015 (KRX login) |
-| `sector_changes` | KOSPI sector index change, latest day and 1 week (KRX login) |
-| `shorting_daily` | KOSPI/KOSDAQ short-sale value per day since 2019, published by KRX with a 2-day lag (KRX login) |
+| `market_daily` · `index_components` · `index_daily` | 지수·거래대금, 지표 5개의 원값과 점수, 일별 분위기 점수 |
+| `stocks` · `stock_prices` | 전 종목 현재 시세, 분석 대상 종목 일봉(2013~) |
+| `stock_signals` | 종목별 차트·재무·수급 지표, 점수, 등급, 순위, 흐름 설명 |
+| `stock_score_history` | 날짜별 종목 점수 이력 |
+| `investor_flows` · `market_valuation` · `sector_changes` · `shorting_daily` | 투자자별 순매수, 코스피 PER·PBR·배당, 업종 등락, 공매도 (KRX 계정 필요) |
 
-### API
+API: `/api/overview` · `/api/extras` · `/api/history` · `/api/analogs` · `/api/backtest` · `/api/board?sort=score|amount|marcap|up|down|volume` · `/api/stock/{코드}` · `/api/status` · `POST /api/refresh`
 
-`GET /api/overview` · `/api/extras` · `/api/history?days=` · `/api/analogs` · `/api/backtest` · `/api/picks` · `/api/board?market=&q=` · `/api/stock/{code}` · `/api/status` · `POST /api/refresh`
+기술: React 19 · Vite · 직접 그린 SVG 차트 / Python · FastAPI · pandas · SQLAlchemy / FinanceDataReader · pykrx
 
-## Tech stack
+---
 
-| Layer | Choice |
+## 처음 계획(PRD)과 달라진 점
+
+계획서: [docs/PRD.md](docs/PRD.md)
+
+| 계획 | 현재 |
 |---|---|
-| Frontend | React 19, Vite, hand-written SVG charts |
-| Backend | Python, FastAPI |
-| Computation | pandas, NumPy |
-| Database | SQLite (default) or MySQL via SQLAlchemy |
-| Data source | FinanceDataReader (pykrx optional) |
+| pykrx 중심 수집 | FinanceDataReader 중심, pykrx는 KRX 계정이 있을 때 보강 |
+| MySQL 8 | 기본 SQLite, `DATABASE_URL`로 MySQL 선택 가능 |
+| 매일 18시 자동 수집 | 아직 수동 (새로고침 버튼 또는 명령어) |
+| 회원·알림 | 아직 안 함 |
+| 화면 3개(대시보드·백테스트·알림) | 홈·종목·과거 검증. 종목 탭과 투자매력도는 계획에 없던 기능입니다. 사용자 요청으로 추가했고, 매수·매도 표현 없이 공개된 규칙의 점수로만 보여줍니다. |
 
-## Getting started
+## 다음 할 일
 
-Requires Python 3.11+ and Node 20+.
+- [ ] 시장 폭 지표를 날짜별 전 종목 데이터로 다시 계산 (생존 편향 수정) → 검증 표 갱신
+- [ ] 가격 기준(KRX / 통합) 통일
+- [ ] 투자매력도 백테스트
+- [ ] 계산 엔진 테스트, refresh 인증, 매일 자동 수집, 배포
+- [ ] 회원·알림
+- [ ] 화면 캡처와 데모 링크
 
-```bash
-# 1. Backend dependencies
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt
+## 면책
 
-# 2. Build the database (downloads ~10 years of data, takes a few minutes)
-.venv/bin/python -m backend.pipeline
-
-# 3. Run the API
-.venv/bin/uvicorn backend.api:app --port 5281
-
-# 4. Run the web app in another terminal, then open http://127.0.0.1:5280
-npm install
-npm run dev
-```
-
-Optional settings are listed in `.env.sample`. Copy it to `.env` to use them.
-
-## Roadmap
-
-- [x] Data collection and historical backfill
-- [x] Index calculation
-- [x] Dashboard
-- [x] Backtest page with a significance check
-- [x] KRX extras: investor flows, valuation, sectors, short-selling (needs a live check)
-- [ ] Recompute Breadth from whole-market advance/decline data
-- [ ] Tests for the index engine
-- [ ] Protect the refresh endpoint, schedule daily collection, deploy
-- [ ] Accounts and alerts
-- [ ] Screenshots and live demo link in this README
-
-## Disclaimer
-
-This is an educational project, not investment advice. The index and the stock trend labels describe past and current market conditions. They do not recommend buying or selling any security.
+이 프로젝트는 학습용입니다. 모든 점수와 등급은 공개된 규칙에 따른 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다. 투자 판단과 결과의 책임은 투자자 본인에게 있습니다.

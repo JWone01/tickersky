@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import { AnalogChart, Gauge, HistoryChart, MiniLine, PriceChart, Spark } from './charts.jsx'
-import { BANDS, SIGNAL_CLASS, bandOf, num, pct, tone, useApi } from './lib.js'
+import { AnalogChart, CandleChart, Gauge, HistoryChart, MiniLine } from './charts.jsx'
+import { BANDS, bandOf, num, pct, tone, useApi } from './lib.js'
 
 const TABS = [
-  { key: 'dash', label: '오늘의 시장' },
-  { key: 'picks', label: '종목 흐름' },
-  { key: 'board', label: '시세' },
+  { key: 'dash', label: '홈' },
+  { key: 'stocks', label: '종목' },
   { key: 'backtest', label: '과거 검증' },
 ]
 
@@ -56,8 +55,8 @@ const PLAIN = {
 }
 
 export default function App() {
-  const [tab, setTab] = useState(() => location.hash.slice(1) || 'dash')
-  const [stock, setStock] = useState(null)
+  const [tab, setTab] = useState(() => (TABS.some((t) => t.key === location.hash.slice(1)) ? location.hash.slice(1) : 'dash'))
+  const [code, setCode] = useState(null)
   const [reload, setReload] = useState(0)
 
   useEffect(() => { location.hash = tab }, [tab])
@@ -79,22 +78,47 @@ export default function App() {
         </nav>
         <Refresh onDone={() => setReload((n) => n + 1)} />
       </header>
+      <IndexStrip key={`s${reload}`} onHome={() => setTab('dash')} />
 
       <main key={reload}>
         {tab === 'dash' && <Dashboard />}
-        {tab === 'picks' && <Picks onOpen={setStock} />}
-        {tab === 'board' && <Board onOpen={setStock} />}
+        {tab === 'stocks' && <Stocks code={code} setCode={setCode} />}
         {tab === 'backtest' && <Backtest />}
       </main>
 
-      {stock && <StockModal code={stock} onClose={() => setStock(null)} />}
-
       <footer className="foot">
-        시장 상황을 설명하는 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다. 시세 출처: 한국거래소(KRX) 공개 데이터.
+        시장 상황과 공개된 계산 규칙에 따른 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다.
+        투자 판단과 결과의 책임은 투자자 본인에게 있습니다. 시세 출처: 한국거래소(KRX).
       </footer>
     </div>
   )
 }
+
+/** 헤더 아래 지수 띠 */
+function IndexStrip({ onHome }) {
+  const { data: d } = useApi('/api/overview')
+  if (!d) return <div className="strip" />
+  const item = (name, m) => (
+    <span className="strip-item">
+      <small>{name}</small>
+      <b>{num(m.close, 2)}</b>
+      <em className={tone(m.change_pct)}>{arrow(m.change_pct)} {pct(m.change_pct)}</em>
+    </span>
+  )
+  return (
+    <div className="strip">
+      {item('코스피', d.kospi)}
+      {item('코스닥', d.kosdaq)}
+      <button className="strip-item link" onClick={onHome}>
+        <small>시장 분위기</small>
+        <b>{d.score.toFixed(0)}</b>
+        <em className="band sm" style={{ background: bandOf(d.score).color }}>{d.band}</em>
+      </button>
+    </div>
+  )
+}
+
+const arrow = (v) => (v > 0 ? '▲' : v < 0 ? '▼' : '')
 
 function Refresh({ onDone }) {
   const { data } = useApi('/api/status')
@@ -173,7 +197,10 @@ function Dashboard() {
                   <div key={n} className="mkt">
                     <small>{n}</small>
                     <b>{num(m.close, 2)}</b>
-                    <span className={tone(m.change_pct)}>{pct(m.change_pct)}</span>
+                    <span className={tone(m.change_pct)}>{arrow(m.change_pct)} {pct(m.change_pct)}</span>
+                    {d.flows?.some((f) => f.market === (n === '코스피' ? 'KOSPI' : 'KOSDAQ')) && (
+                      <MarketFlows f={d.flows.find((f) => f.market === (n === '코스피' ? 'KOSPI' : 'KOSDAQ'))} />
+                    )}
                   </div>
                 ))}
               </div>
@@ -490,190 +517,275 @@ function Backtest() {
   )
 }
 
-/* ------------------------------------------------------------ 종목 흐름 */
+/* ------------------------------------------------------------ 종목 (목록 + 상세) */
 
-function Picks({ onOpen }) {
-  const p = useApi('/api/picks')
+const SORTS = [
+  ['score', '투자매력도순'], ['amount', '거래대금 상위'], ['marcap', '시가총액'],
+  ['up', '상승'], ['down', '하락'], ['volume', '거래량 상위'],
+]
+
+// 억 단위 숫자 → "816조 6,905억"
+const eokFmt = (eok) => {
+  if (eok == null) return '–'
+  const jo = Math.floor(eok / 10000), rest = Math.round(eok % 10000)
+  return jo ? `${num(jo)}조${rest ? ` ${num(rest)}억` : ''}` : `${num(rest)}억`
+}
+const signedWon = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${won(v)}`)
+const GRADE_COLOR = {
+  'A+': 'var(--greed-2)', A: 'var(--greed-2)', 'B+': 'var(--greed-1)', B: 'var(--greed-1)',
+  'C+': 'var(--neutral)', C: 'var(--neutral)', 'C-': 'var(--fear-1)', D: 'var(--fear-2)',
+}
+
+function Grade({ g, size = '' }) {
+  if (!g) return null
+  return <span className={`grade ${size}`} style={{ background: GRADE_COLOR[g] }}>{g}</span>
+}
+
+function Change({ change, pctv }) {
   return (
-    <Loading state={p}>
-      {(d) => (
-        <div className="grid">
-          <section className="card wide">
-            <h2>종목별 주가 흐름 <small>시가총액 상위 {d.universe}종목 기준</small></h2>
-            <div className="counts">
-              {Object.keys(SIGNAL_CLASS).map((k) => (
-                <div key={k} className={`count ${SIGNAL_CLASS[k]}`}><small>{k}</small><b>{d.counts[k] ?? 0}</b></div>
-              ))}
-            </div>
-            <p className="note">최근 주가가 얼마나 꾸준히, 시장보다 강하게 움직였는지를 다섯 단계로 나눴어요. 지나간 흐름을 보여줄 뿐 앞으로의 주가를 예측하거나 매매를 권하지 않아요.</p>
-          </section>
-          <PickList title="흐름이 강한 종목" rows={d.buys} onOpen={onOpen} />
-          <PickList title="흐름이 약한 종목" rows={d.sells} onOpen={onOpen} />
-          {d.overheated.length > 0 && <PickList title="최근 빠르게 오른 종목" rows={d.overheated} onOpen={onOpen} />}
+    <span className={tone(pctv)}>
+      {arrow(pctv)} {change != null ? num(Math.abs(change)) : ''} ({pct(pctv)})
+    </span>
+  )
+}
+
+function Stocks({ code, setCode }) {
+  const [market, setMarket] = useState('ALL')
+  const [sort, setSort] = useState('score')
+  const [q, setQ] = useState('')
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false) // 휴대폰: 상세 화면 열림 여부
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(q.trim()), 250)
+    return () => clearTimeout(t)
+  }, [q])
+  const effSort = query && sort === 'score' ? 'marcap' : sort
+  const list = useApi(`/api/board?market=${market}&sort=${effSort}&q=${encodeURIComponent(query)}&limit=100`)
+  const rows = list.data?.rows
+  useEffect(() => {
+    if (!code && rows?.length) setCode(rows[0].code)
+  }, [code, rows, setCode])
+
+  const pick = (c) => { setCode(c); setOpen(true) }
+  const third = {
+    score: ['투자매력도', (r) => (r.grade ? <><Grade g={r.grade} /> <small>{r.score}점</small></> : '–')],
+    amount: ['거래대금', (r) => eokFmt(r.amount)],
+    marcap: ['시가총액', (r) => eokFmt(r.marcap)],
+    up: ['거래대금', (r) => eokFmt(r.amount)],
+    down: ['거래대금', (r) => eokFmt(r.amount)],
+    volume: ['거래량', (r) => `${num(r.volume)}주`],
+  }[effSort]
+
+  return (
+    <div className="stocks">
+      <section className={`card detail-pane ${open ? 'open' : ''}`}>
+        {code
+          ? <StockDetail key={code} code={code} onBack={() => setOpen(false)} />
+          : <div className="state">목록에서 종목을 골라 주세요</div>}
+      </section>
+
+      <section className="card list-pane">
+        <input className="search" placeholder="종목 이름이나 코드로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="seg full">
+          {[['ALL', '전체'], ['KOSPI', '코스피'], ['KOSDAQ', '코스닥']].map(([v, l]) => (
+            <button key={v} className={market === v ? 'on' : ''} onClick={() => setMarket(v)}>{l}</button>
+          ))}
         </div>
+        <div className="chips">
+          {SORTS.map(([v, l]) => (
+            <button key={v} className={sort === v ? 'on' : ''} onClick={() => setSort(v)}>{l}</button>
+          ))}
+        </div>
+        {effSort === 'score' && list.data && (
+          <small className="muted">시가총액 상위 {list.data.universe}종목 중 순위</small>
+        )}
+        <Loading state={list}>
+          {(d) => (
+            <div className="scroll list-scroll">
+              <table className="tbl list">
+                <thead>
+                  <tr><th>#</th><th>종목명</th><th>현재가</th><th>전일대비</th><th>{third[0]}</th></tr>
+                </thead>
+                <tbody>
+                  {d.rows.map((r, i) => (
+                    <tr key={r.code} className={r.code === code ? 'sel' : ''} onClick={() => pick(r.code)}>
+                      <td className="muted">{i + 1}</td>
+                      <td><b>{r.name}</b><small className="mtag">{r.market === 'KOSPI' ? '코스피' : '코스닥'}</small></td>
+                      <td>{num(r.close)}</td>
+                      <td><Change change={r.change} pctv={r.change_pct} /></td>
+                      <td>{third[1](r)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!d.rows.length && <div className="state">찾는 종목이 없어요.</div>}
+            </div>
+          )}
+        </Loading>
+      </section>
+    </div>
+  )
+}
+
+function StockDetail({ code, onBack }) {
+  const s = useApi(`/api/stock/${code}`)
+  const [tab, setTab] = useState('chart')
+  const [days, setDays] = useState(120)
+  return (
+    <Loading state={s}>
+      {(d) => (
+        <>
+          <div className="sd-head">
+            <button className="back" onClick={onBack} aria-label="목록으로">←</button>
+            <div className="sd-title">
+              <h2>{d.name} <small>{d.code}{d.market ? ` · ${d.market === 'KOSPI' ? '코스피' : '코스닥'}` : ''}</small></h2>
+              <div className="sd-price">
+                <strong className={tone(d.change_pct)}>{num(d.close)}원</strong>
+                {d.change_pct != null && (
+                  <span>어제보다 <Change change={d.change} pctv={d.change_pct} /></span>
+                )}
+              </div>
+            </div>
+            {d.attract && (
+              <button className="sd-grade" onClick={() => setTab('attract')}>
+                <small>투자매력도</small>
+                <Grade g={d.attract.grade} size="lg" />
+              </button>
+            )}
+          </div>
+
+          <dl className="sd-stats">
+            <div><dt>시가</dt><dd>{num(d.open)}</dd></div>
+            <div><dt>고가</dt><dd className="up">{num(d.high)}</dd></div>
+            <div><dt>저가</dt><dd className="down">{num(d.low)}</dd></div>
+            <div><dt>거래량</dt><dd>{num(d.volume)}</dd></div>
+            <div><dt>거래대금</dt><dd>{eokFmt(d.amount)}</dd></div>
+            <div><dt>시가총액</dt><dd>{eokFmt(d.marcap)}</dd></div>
+          </dl>
+
+          <nav className="subtabs">
+            {[['chart', '차트'], ['attract', '투자매력도'], ['info', '종목정보']].map(([v, l]) => (
+              <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>
+            ))}
+          </nav>
+
+          {tab === 'chart' && (
+            <>
+              <div className="chart-bar">
+                <div className="legend">
+                  <span>이동평균선</span>
+                  {[['5', 'var(--greed-1)'], ['20', 'var(--up)'], ['60', 'var(--fear-1)'], ['120', '#8b5cf6']].map(([k, col]) => (
+                    <span key={k} style={{ color: col }}>{k}</span>
+                  ))}
+                </div>
+                <span className="seg">
+                  {[[60, '3개월'], [120, '6개월'], [250, '1년']].map(([v, l]) => (
+                    <button key={v} className={days === v ? 'on' : ''} onClick={() => setDays(v)}>{l}</button>
+                  ))}
+                </span>
+              </div>
+              <CandleChart dates={d.dates} ohlc={d.ohlc} ma={d.ma} days={days} />
+            </>
+          )}
+          {tab === 'attract' && <AttractPanel a={d.attract} reasons={d.signal?.reasons} />}
+          {tab === 'info' && (
+            <dl className="facts info">
+              <dt>시장</dt><dd>{d.market === 'KOSPI' ? '코스피' : d.market === 'KOSDAQ' ? '코스닥' : '–'}</dd>
+              <dt>시가총액</dt><dd>{eokFmt(d.marcap)}</dd>
+              <dt>1년 최고가</dt><dd className="up">{num(d.high52)}원</dd>
+              <dt>1년 최저가</dt><dd className="down">{num(d.low52)}원</dd>
+              <dt>이익 대비 주가 (PER)</dt><dd>{d.fund?.per ? `${d.fund.per.toFixed(1)}배` : '–'}</dd>
+              <dt>재산 대비 주가 (PBR)</dt><dd>{d.fund?.pbr ? `${d.fund.pbr.toFixed(2)}배` : '–'}</dd>
+              <dt>배당수익률</dt><dd>{d.fund?.div != null ? `${d.fund.div.toFixed(2)}%` : '–'}</dd>
+              <dt>ROE (자기자본 대비 이익)</dt><dd>{d.fund?.roe != null ? `${d.fund.roe.toFixed(1)}%` : '–'}</dd>
+            </dl>
+          )}
+        </>
       )}
     </Loading>
   )
 }
 
-function PickList({ title, rows, onOpen }) {
-  return (
-    <section className="card half">
-      <h2>{title}</h2>
-      <ul className="picks">
-        {rows.map((r) => (
-          <li key={r.code}>
-            <button onClick={() => onOpen(r.code)}>
-              <div className="pick-head">
-                <b>{r.name}</b>
-                <span className={`sig ${SIGNAL_CLASS[r.signal]}`}>{r.signal}</span>
-              </div>
-              <div className="pick-meta">
-                <span>{num(r.close)}원</span>
-                <span>한 달 <em className={tone(r.ret20)}>{pct(r.ret20, 1)}</em></span>
-                <Spark data={r.spark} />
-              </div>
-              <small>{r.reasons[0]}</small>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-/* ------------------------------------------------------------ 시세 */
-
-function Board({ onOpen }) {
-  const [market, setMarket] = useState('ALL')
-  const [q, setQ] = useState('')
-  const [query, setQuery] = useState('')
-  const [sort, setSort] = useState({ key: 'marcap', dir: -1 })
-  useEffect(() => {
-    const t = setTimeout(() => setQuery(q.trim()), 250)
-    return () => clearTimeout(t)
-  }, [q])
-  const scope = query ? 'all' : 'universe'
-  const b = useApi(`/api/board?market=${market}&q=${encodeURIComponent(query)}&scope=${scope}`)
-
-  const cols = [
-    ['name', '종목'], ['close', '현재가'], ['change_pct', '오늘'], ['amount', '거래대금(억)'],
-    ['marcap', '시가총액(조)'], ['signal', '흐름'],
-  ]
-  const toggle = (key) => setSort((s) => ({ key, dir: s.key === key ? -s.dir : -1 }))
+function AttractPanel({ a, reasons }) {
+  const avail = [['fin', '재무 분석'], ['chart', '차트 분석'], ['flow', '수급 분석']].filter(([k]) => a?.[k])
+  const [part, setPart] = useState(avail[0]?.[0] ?? 'chart')
+  if (!a) {
+    return <p className="note">이 종목은 투자매력도를 계산하는 대상(시가총액 상위 종목)에 들어 있지 않아요.</p>
+  }
+  const h = a.history
+  const delta = h.length >= 2 ? h[h.length - 1].score - h[h.length - 2].score : null
+  const cur = a[part] ?? a.chart
+  const pctTxt = (v, dgt = 1) => (v == null ? '–' : pct(v, dgt))
+  const rows = {
+    fin: [
+      ['ROE (자기자본 대비 이익)', cur.roe == null ? '–' : `${cur.roe.toFixed(1)}%`],
+      ['이익 대비 주가 (PER)', cur.per ? `${cur.per.toFixed(1)}배` : '적자'],
+      ['재산 대비 주가 (PBR)', cur.pbr ? `${cur.pbr.toFixed(2)}배` : '–'],
+      ['배당수익률', cur.div == null ? '–' : `${cur.div.toFixed(2)}%`],
+      ['주당순이익 1년 증가율', pctTxt(cur.eps_growth)],
+    ],
+    chart: [
+      ['이동평균선 배열', cur.trend == null ? '–' : `${cur.trend}점`],
+      ['최근 6개월 수익률', pctTxt(cur.mom6)],
+      ['코스피 대비 (3개월)', pctTxt(cur.rs3)],
+      ['최근 거래량 (평소 대비)', cur.vol_ratio == null ? '–' : `${Math.round(cur.vol_ratio * 100)}%`],
+    ],
+    flow: [
+      ['외국인 (전일)', signedWon(cur.foreign_1d)],
+      ['기관 (전일)', signedWon(cur.inst_1d)],
+      ['외국인 (최근 20일)', signedWon(cur.foreign_20d)],
+      ['기관 (최근 20일)', signedWon(cur.inst_20d)],
+      ['시가총액 대비 순매수 (20일)', cur.flow_pct == null ? '–' : pct(cur.flow_pct, 2)],
+    ],
+  }[part]
 
   return (
-    <section className="card wide">
-      <h2>
-        시세
-        <span className="seg">
-          {[['ALL', '전체'], ['KOSPI', '코스피'], ['KOSDAQ', '코스닥']].map(([v, l]) => (
-            <button key={v} className={market === v ? 'on' : ''} onClick={() => setMarket(v)}>{l}</button>
-          ))}
-        </span>
-      </h2>
-      <input className="search" placeholder="종목 이름이나 코드로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
-      <Loading state={b}>
-        {(d) => {
-          const rows = [...d.rows].sort((x, y) => {
-            const a = x[sort.key], c = y[sort.key]
-            if (a == null) return 1
-            if (c == null) return -1
-            return (a > c ? 1 : a < c ? -1 : 0) * sort.dir
-          })
-          return (
-            <div className="scroll">
-              <table className="tbl board">
-                <thead>
-                  <tr>
-                    {cols.map(([k, l]) => (
-                      <th key={k} onClick={() => toggle(k)} className="sortable">
-                        {l}{sort.key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}
-                      </th>
-                    ))}
-                    <th>최근 한 달</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.code} onClick={() => onOpen(r.code)}>
-                      <td><b>{r.name}</b></td>
-                      <td>{num(r.close)}</td>
-                      <td className={tone(r.change_pct)}>{pct(r.change_pct)}</td>
-                      <td>{num(r.amount)}</td>
-                      <td>{num(r.marcap, 2)}</td>
-                      <td>{r.signal ? <span className={`sig ${SIGNAL_CLASS[r.signal]}`}>{r.signal}</span> : '–'}</td>
-                      <td><Spark data={r.spark} w={70} h={22} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!rows.length && <div className="state">찾는 종목이 없어요.</div>}
-            </div>
-          )
-        }}
-      </Loading>
-    </section>
-  )
-}
-
-/* ------------------------------------------------------------ 종목 상세 */
-
-function StockModal({ code, onClose }) {
-  const s = useApi(`/api/stock/${code}`)
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose()
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <button className="close" onClick={onClose} aria-label="닫기">×</button>
-        <Loading state={s}>
-          {(d) => (
-            <>
-              <h2>
-                {d.name} <small>{d.code}</small>
-              </h2>
-              <div className="mkt inline">
-                <b>{num(d.close)}원</b>
-                <span className={tone(d.change_pct)}>{pct(d.change_pct)}</span>
-                {d.signal && <span className={`sig ${SIGNAL_CLASS[d.signal.signal]}`}>{d.signal.signal}</span>}
-              </div>
-              <div className="legend">
-                <span><i style={{ background: 'var(--text)' }} />주가</span>
-                <span><i style={{ background: 'var(--fear-1)' }} />한 달 평균</span>
-                <span><i style={{ background: 'var(--greed-1)' }} />석 달 평균</span>
-                <span><i style={{ background: 'var(--accent)' }} />반년 평균</span>
-              </div>
-              <PriceChart
-                dates={d.dates}
-                series={[
-                  { name: 'ma120', data: d.ma120, color: 'var(--accent)' },
-                  { name: 'ma60', data: d.ma60, color: 'var(--greed-1)' },
-                  { name: 'ma20', data: d.ma20, color: 'var(--fear-1)' },
-                  { name: 'close', data: d.close_series, color: 'var(--text)', width: 1.6 },
-                ]}
-              />
-              {d.signal ? (
-                <>
-                  <dl className="facts cols">
-                    <dt>최근 한 달</dt><dd className={tone(d.signal.ret20)}>{pct(d.signal.ret20, 1)}</dd>
-                    <dt>최근 6개월</dt><dd className={tone(d.signal.mom6)}>{pct(d.signal.mom6, 1)}</dd>
-                    <dt>1년 최고가 대비</dt><dd className={tone(d.signal.from_high)}>{pct(d.signal.from_high, 1)}</dd>
-                  </dl>
-                  <h3>최근 흐름</h3>
-                  <ul className="brief">{d.signal.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-                </>
-              ) : (
-                <p className="note">이 종목은 흐름을 계산하는 대상(시가총액 상위 종목)에 들어 있지 않아요.</p>
-              )}
-            </>
-          )}
-        </Loading>
+    <div className="attract">
+      <div className="att-cards">
+        <div>
+          <small>점수</small>
+          <b>{a.score}점</b>
+          {delta != null && delta !== 0 && <em className={tone(delta)}>{arrow(delta)} {Math.abs(delta)}</em>}
+        </div>
+        <div><small>등급</small><Grade g={a.grade} size="lg" /></div>
+        <div><small>전체 순위</small><b>{a.rank}위</b><em className="muted">/ {a.rank_of}종목</em></div>
       </div>
+      {h.length >= 2
+        ? <MiniLine data={h.map((x) => x.score)} unit="점" color="var(--accent)" />
+        : <small className="muted">점수 변화 그래프는 날마다 기록이 쌓이면 나타나요.</small>}
+
+      <h3>분석 점수</h3>
+      <div className="chips">
+        {avail.map(([k, l]) => (
+          <button key={k} className={part === k ? 'on' : ''} onClick={() => setPart(k)}>{l}</button>
+        ))}
+      </div>
+      <div className="att-part">
+        <div className="circle"><b>{cur.score}점</b><small>{{ fin: '재무', chart: '차트', flow: '수급' }[part]}</small></div>
+        <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      </div>
+
+      {reasons?.length > 0 && (
+        <>
+          <h3>최근 주가 흐름</h3>
+          <ul className="brief">{reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+        </>
+      )}
+      <p className="note">
+        점수는 시가총액 상위 종목끼리 비교한 상대 순위예요. 계산 규칙은 공개돼 있고,
+        앞으로의 주가를 예측하거나 매매를 권하지 않아요.
+      </p>
+    </div>
+  )
+}
+
+function MarketFlows({ f }) {
+  return (
+    <div className="mflows">
+      {[['개인', f.indiv], ['외국인', f.foreign], ['기관', f.inst]].map(([k, v]) => (
+        <span key={k}><small>{k}</small><em className={tone(v)}>{num(v)}</em></span>
+      ))}
+      <small className="muted unit">억원</small>
     </div>
   )
 }

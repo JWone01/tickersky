@@ -32,7 +32,8 @@ class State:
         raw = comp.pivot(index="date", columns="signal", values="raw")[SIGNAL_KEYS]
         sig = pd.read_sql("select * from stock_signals", db)
         sig["reasons"] = sig["reasons"].map(json.loads)
-        prices = pd.read_sql("select code, date, close from stock_prices", db, parse_dates=["date"])
+        prices = pd.read_sql("select code, date, open, high, low, close, volume from stock_prices",
+                             db, parse_dates=["date"])
         def optional(table, **kw):
             try:
                 return pd.read_sql(f"select * from {table}", db, **kw)
@@ -43,13 +44,14 @@ class State:
         self.valuation = optional("market_valuation", parse_dates=["date"])
         self.sectors = optional("sector_changes")
         self.shorting = optional("shorting_daily", parse_dates=["date"])
+        self.score_hist = optional("stock_score_history")
         stocks = pd.read_sql("select * from stocks", db)
 
         kospi = market["kospi_close"]
         self.idx, self.market, self.score, self.raw = idx, market, score, raw
         self.signals = sig.set_index("code")
-        self.closes = {c: g.sort_values("date") for c, g in prices.groupby("code")}
-        self.spark = {c: g["close"].iloc[-20:].round(0).tolist() for c, g in self.closes.items()}
+        self.ohlc = {c: g.drop(columns="code").sort_values("date") for c, g in prices.groupby("code")}
+        self.spark = {c: g["close"].iloc[-20:].round(0).tolist() for c, g in self.ohlc.items()}
         self.bt = E.backtest(idx, kospi)
         self.analogs = E.analogs(score, kospi)
         self.flows = flows
@@ -271,67 +273,112 @@ def signal_fields(code):
     if code not in S.signals.index:
         return {}
     s = S.signals.loc[code]
-    out = {"score": r(s["score"], 0), "signal": s["signal"], "rsi": r(s["rsi"], 0)}
-    for k in ("per", "pbr", "div"):
-        if k in s.index:
-            out[k] = r(s[k])
+    out = {"signal": s["signal"]}
+    if "total_score" in s.index:
+        out.update({"score": r(s["total_score"], 0), "grade": s["grade"], "rank": int(s["rank"])})
     return out
 
 
+BOARD_SORT = {
+    "score": ("score", False), "marcap": ("marcap", False), "amount": ("amount", False),
+    "up": ("change_pct", False), "down": ("change_pct", True), "volume": ("volume", False),
+}
+
+
 @app.get("/api/board")
-def board(market: str = "ALL", q: str = "", scope: str = "universe", limit: int = 300):
-    df = live_listing()
+def board(market: str = "ALL", q: str = "", sort: str = "marcap", limit: int = 100):
+    df = live_listing().copy()
     if market in ("KOSPI", "KOSDAQ"):
         df = df[df["market"] == market]
     if q:
         df = df[df["name"].str.contains(q, case=False, regex=False) | df["code"].str.startswith(q)]
-    elif scope == "universe":
-        df = df[df["code"].isin(S.signals.index)]
-    df = df.sort_values("marcap", ascending=False).head(limit)
+    if sort == "score":
+        df = df[df["code"].isin(S.signals.index)].copy()
+        df["score"] = df["code"].map(S.signals["total_score"]) if "total_score" in S.signals else np.nan
+    col, asc = BOARD_SORT.get(sort, BOARD_SORT["marcap"])
+    df = df.sort_values(col, ascending=asc).head(limit)
     rows = []
     for x in df.itertuples():
         rows.append({"code": x.code, "name": x.name, "market": x.market, "close": x.close,
-                     "change": x.change, "change_pct": x.change_pct, "amount": r(x.amount / 1e8, 0),
-                     "marcap": r(x.marcap / 1e12, 2), "spark": S.spark.get(x.code),
+                     "change": x.change, "change_pct": x.change_pct, "volume": x.volume,
+                     "amount": r(x.amount / 1e8, 0), "marcap": r(x.marcap / 1e8, 0),
                      **signal_fields(x.code)})
-    return {"rows": rows, "updated": time.strftime("%H:%M:%S", time.localtime(S.listing_at))}
+    return {"rows": rows, "universe": len(S.signals),
+            "updated": time.strftime("%H:%M:%S", time.localtime(S.listing_at))}
+
+
+def _ohlc(code):
+    if code in S.ohlc:
+        return S.ohlc[code].set_index("date")
+    try:
+        g = fdr.DataReader(code, (pd.Timestamp.today() - pd.Timedelta(days=550)).strftime("%Y-%m-%d"))
+    except Exception:
+        return None
+    if g.empty:
+        return None
+    g = g.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]]
+    return g[g["close"] > 0]
+
+
+def _attract(s):
+    """투자매력도 상세. 값이 없는 항목은 null."""
+    if "total_score" not in s.index:
+        return None
+    g = lambda k, n=1: r(s[k], n) if k in s.index else None
+    hist = []
+    if S.score_hist is not None:
+        h = S.score_hist[S.score_hist["code"] == s.name].sort_values("date")
+        hist = [{"date": d, "score": r(v, 0)} for d, v in zip(h["date"], h["total_score"])]
+    return {
+        "score": r(s["total_score"], 0), "grade": s["grade"], "rank": int(s["rank"]),
+        "rank_of": int(s["rank_of"]), "history": hist,
+        "fin": None if "fin_score" not in s.index else {
+            "score": g("fin_score", 0), "roe": g("roe"), "per": g("per"), "pbr": g("pbr"),
+            "div": g("div"), "eps_growth": g("eps_growth")},
+        "chart": {"score": g("chart_score", 0), "trend": g("trend", 0), "mom6": g("mom6"),
+                  "rs3": g("rs3"), "vol_ratio": g("vol_ratio", 2)},
+        "flow": None if "flow_score" not in s.index else {
+            "score": g("flow_score", 0),
+            "foreign_1d": r(s["foreign_1d"] / 1e8, 0) if pd.notna(s.get("foreign_1d")) else None,
+            "inst_1d": r(s["inst_1d"] / 1e8, 0) if pd.notna(s.get("inst_1d")) else None,
+            "foreign_20d": r(s["foreign_20d"] / 1e8, 0) if pd.notna(s.get("foreign_20d")) else None,
+            "inst_20d": r(s["inst_20d"] / 1e8, 0) if pd.notna(s.get("inst_20d")) else None,
+            "flow_pct": g("flow_pct", 2)},
+    }
 
 
 @app.get("/api/stock/{code}")
 def stock(code: str):
-    if code in S.closes:
-        g = S.closes[code].set_index("date")["close"]
-    else:
-        try:
-            g = fdr.DataReader(code, (pd.Timestamp.today() - pd.Timedelta(days=550)).strftime("%Y-%m-%d"))["Close"]
-        except Exception:
-            raise HTTPException(404, "종목을 찾을 수 없습니다")
-        if g.empty:
-            raise HTTPException(404, "종목을 찾을 수 없습니다")
-    ma = {n: g.rolling(n).mean() for n in (20, 60, 120)}
+    g = _ohlc(code)
+    if g is None:
+        raise HTTPException(404, "종목을 찾을 수 없습니다")
+    ma = {n: g["close"].rolling(n).mean() for n in (5, 20, 60, 120)}
     tail = g.iloc[-250:]
     info = live_listing().set_index("code")
     meta = info.loc[code] if code in info.index else None
-    detail = None
-    if code in S.signals.index:
-        s = S.signals.loc[code]
-        detail = {k: (s[k] if isinstance(s[k], str) else r(s[k], 1))
-                  for k in s.index if k not in ("reasons",)}
-        detail["reasons"] = s["reasons"]
-    return {
+    val = lambda k: (float(meta[k]) if meta is not None and k in meta.index and pd.notna(meta[k]) else None)
+    sig = S.signals.loc[code] if code in S.signals.index else None
+    out = {
         "code": code,
         "name": meta["name"] if meta is not None else code,
         "market": meta["market"] if meta is not None else None,
-        "close": float(meta["close"]) if meta is not None else float(g.iloc[-1]),
-        "change_pct": r(meta["change_pct"]) if meta is not None else None,
-        "marcap": r(meta["marcap"] / 1e12, 2) if meta is not None else None,
+        "close": val("close") or float(g["close"].iloc[-1]),
+        "change": val("change"), "change_pct": val("change_pct"),
+        "open": val("open"), "high": val("high"), "low": val("low"),
+        "volume": val("volume"), "amount": r(val("amount") / 1e8, 0) if val("amount") else None,
+        "marcap": r(val("marcap") / 1e8, 0) if val("marcap") else None,
         "dates": [d.strftime("%Y-%m-%d") for d in tail.index],
-        "close_series": [r(x, 0) for x in tail],
-        "ma20": [r(x, 0) for x in ma[20].iloc[-250:]],
-        "ma60": [r(x, 0) for x in ma[60].iloc[-250:]],
-        "ma120": [r(x, 0) for x in ma[120].iloc[-250:]],
-        "signal": detail,
+        "ohlc": {k: [r(x, 0) for x in tail[k]] for k in ("open", "high", "low", "close", "volume")},
+        "ma": {str(n): [r(x, 0) for x in ma[n].iloc[-250:]] for n in ma},
+        "high52": r(g["close"].iloc[-252:].max(), 0), "low52": r(g["close"].iloc[-252:].min(), 0),
+        "signal": None, "attract": None, "fund": None,
     }
+    if sig is not None:
+        out["signal"] = {"label": sig["signal"], "reasons": sig["reasons"]}
+        out["attract"] = _attract(sig)
+        if "per" in sig.index:
+            out["fund"] = {k: r(sig[k]) for k in ("per", "pbr", "div", "roe") if k in sig.index}
+    return out
 
 
 @app.get("/api/picks")

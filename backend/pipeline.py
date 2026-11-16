@@ -35,12 +35,14 @@ def main():
     signals["reasons"] = signals["reasons"].map(lambda r: json.dumps(r, ensure_ascii=False))
 
     asof = market.index[-1].strftime("%Y-%m-%d")
-    extras = {}
+    day = lambda n: market.index[-n].strftime("%Y-%m-%d")
+    extras, fund, flows = {}, None, None
     if krx.enabled():
-        print("   + KRX 보강 데이터 (요청마다 1초 간격, 1분 정도 걸림)")
-        fund = krx.fundamentals(asof)
-        if fund is not None:
-            signals = signals.merge(fund, on="code", how="left")
+        print("   + KRX 보강 데이터 (요청마다 1초 간격, 2분 정도 걸림)")
+        fund = krx.stock_fundamentals(asof, day(252))
+        flows = krx.stock_flows(day(20), asof)
+        print(f"     종목 재무: {'없음' if fund is None else f'{len(fund)}종목'} · "
+              f"종목 수급: {'없음' if flows is None else f'{len(flows)}종목'}")
         extras = {
             "investor_flows": krx.investor_flows(),
             "market_valuation": krx.index_valuation(),
@@ -49,6 +51,12 @@ def main():
         }
         for name, df in extras.items():
             print(f"     {name}: {'없음' if df is None else f'{len(df)}행'}")
+
+    marcap = listing.set_index("code")["marcap"]
+    signals = engine.attractiveness(signals, fund, flows, marcap)
+    history = signals[["code", "total_score", "chart_score"]
+                      + [k for k in ("fin_score", "flow_score") if k in signals.columns]].copy()
+    history.insert(0, "date", asof)
 
     print("5/5 DB 저장")
     comp_long = pd.concat([
@@ -66,6 +74,12 @@ def main():
         for name, df in extras.items():
             if df is not None:  # 실패한 항목은 지난번 저장본을 그대로 둔다
                 df.to_sql(name, conn, if_exists="replace", index=False)
+        # 종목 점수 이력: 같은 날짜를 다시 계산하면 덮어쓴다
+        try:
+            conn.exec_driver_sql("delete from stock_score_history where date = ?", (asof,))
+        except Exception:
+            pass  # 첫 실행이면 테이블이 없다
+        history.to_sql("stock_score_history", conn, if_exists="append", index=False)
 
     last = idx.iloc[-1]
     print(f"완료 ({time.time() - t0:.0f}초). {idx.index[-1]:%Y-%m-%d} 지수 {last.score:.1f} {last.band}"

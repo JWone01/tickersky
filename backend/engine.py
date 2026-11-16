@@ -172,6 +172,7 @@ def stock_signals(prices, names, kospi):
         if len(g) < 260:
             continue
         c = g["close"].reset_index(drop=True)
+        v = g["volume"].reset_index(drop=True).astype(float)
         last_date = g["date"].iloc[-1]
         kpos = kospi.index.get_indexer([last_date])[0]
         if kpos < 63:
@@ -188,6 +189,9 @@ def stock_signals(prices, names, kospi):
             "rs3": float((c.iloc[-1] / c.iloc[-64] - 1) - (kospi.iloc[kpos] / kospi.iloc[kpos - 63] - 1)) * 100,
             "vol60": float(np.log(c).diff().iloc[-60:].std() * np.sqrt(252)) * 100,
             "from_high": float(c.iloc[-1] / c.iloc[-252:].max() - 1) * 100,
+            "high52": float(c.iloc[-252:].max()),
+            "low52": float(c.iloc[-252:].min()),
+            "vol_ratio": float(v.iloc[-20:].mean() / v.iloc[-120:].mean()) if v.iloc[-120:].mean() > 0 else np.nan,
         })
     df = pd.DataFrame(rows).set_index("code")
     df["trend"] = 25 * ((df.close > df.ma20).astype(int) + (df.close > df.ma60) +
@@ -234,3 +238,69 @@ def _signal(r):
     elif r.from_high < -35:
         why.append(f"1년 최고가보다 {abs(r.from_high):.0f}% 낮아요")
     return sig, why
+
+
+# ---------------------------------------------------------------- 투자매력도
+
+GRADES = [(90, "A+"), (80, "A"), (70, "B+"), (60, "B"), (50, "C+"), (40, "C"), (30, "C-"), (0, "D")]
+
+
+def grade_of(score):
+    return next(g for cut, g in GRADES if score >= cut)
+
+
+def _rank(s, higher_better=True):
+    """분석 대상 안에서의 백분위(0~100). 값이 없으면 중간(50)으로 본다."""
+    r = s.rank(pct=True, ascending=higher_better) * 100
+    return r.fillna(50)
+
+
+def attractiveness(sig, fund=None, flows=None, marcap=None):
+    """종목별 재무·차트·수급 점수와 종합 점수, 등급, 순위.
+
+    - 각 지표를 분석 대상 종목 안에서의 백분위로 바꿔 평균한다(높을수록 좋음).
+    - 재무: PER(낮을수록), PBR(낮을수록), ROE, EPS 1년 증가율, 배당수익률
+      적자(EPS ≤ 0)면 PER 점수 0.
+    - 차트: 이동평균 배열, 6개월 수익률, 코스피 대비 3개월 상대강도, 최근 거래량 증가
+    - 수급: 최근 20거래일 외국인·기관 순매수 금액 ÷ 시가총액
+    - 종합: 데이터가 있는 분석 점수들의 단순 평균. 가중치는 결과에 맞춰 조정하지 않았다.
+    """
+    df = sig.set_index("code").copy() if "code" in sig.columns else sig.copy()
+
+    df["chart_score"] = pd.concat([
+        df["trend"], df["mom_rank"], df["rs_rank"], _rank(df["vol_ratio"]),
+    ], axis=1).mean(axis=1)
+
+    parts = ["chart_score"]
+    if fund is not None:
+        f = fund.set_index("code").reindex(df.index)
+        df[["per", "pbr", "div", "eps", "bps", "eps_1y"]] = f[["per", "pbr", "div", "eps", "bps", "eps_1y"]]
+        profit = (df["eps"] > 0) & (df["per"] > 0)
+        df["roe"] = np.where(df["bps"] > 0, df["eps"] / df["bps"] * 100, np.nan)
+        df["eps_growth"] = np.where(df["eps_1y"] > 0, (df["eps"] / df["eps_1y"] - 1) * 100, np.nan)
+        per_rank = _rank(df["per"].where(profit), higher_better=False).where(profit, 0)
+        df["fin_score"] = pd.concat([
+            per_rank,
+            _rank(df["pbr"].where(df["pbr"] > 0), higher_better=False),
+            _rank(df["roe"]),
+            _rank(df["eps_growth"]),
+            _rank(df["div"]),
+        ], axis=1).mean(axis=1)
+        parts.append("fin_score")
+
+    if flows is not None and marcap is not None:
+        fl = flows.set_index("code").reindex(df.index)
+        cap = marcap.reindex(df.index)
+        for k in ("foreign_20d", "inst_20d", "foreign_1d", "inst_1d"):
+            df[k] = fl[k] if k in fl.columns else np.nan
+        df["flow_pct"] = (df["foreign_20d"].fillna(0) + df["inst_20d"].fillna(0)) / cap * 100
+        df["flow_score"] = pd.concat([
+            _rank(df["foreign_20d"] / cap), _rank(df["inst_20d"] / cap),
+        ], axis=1).mean(axis=1)
+        parts.append("flow_score")
+
+    df["total_score"] = df[parts].mean(axis=1)
+    df["grade"] = df["total_score"].map(grade_of)
+    df["rank"] = df["total_score"].rank(ascending=False, method="min").astype(int)
+    df["rank_of"] = len(df)
+    return df.reset_index()

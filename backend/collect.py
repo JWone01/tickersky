@@ -40,6 +40,9 @@ def fetch_listing():
         "change": df["Changes"].astype(float),
         "change_pct": df["ChagesRatio"].astype(float),
         "change_code": df["ChangeCode"].astype(int),  # 1 상승 · 2 하락 · 3 보합
+        "open": df["Open"].astype(float),
+        "high": df["High"].astype(float),
+        "low": df["Low"].astype(float),
         "volume": df["Volume"].astype(float),
         "amount": df["Amount"].astype(float),
         "marcap": df["Marcap"].astype(float),

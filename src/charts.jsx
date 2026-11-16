@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { BANDS, bandOf, num, useWidth } from './lib.js'
 
 const scale = (d0, d1, r0, r1) => (v) => r0 + ((v - d0) / (d1 - d0 || 1)) * (r1 - r0)
@@ -160,6 +161,86 @@ export function AnalogChart({ items }) {
           {items.map((a) => (
             <path key={a.date} d={path(a.path, x, y)} fill="none" strokeWidth="1.3"
               stroke={a.path[a.path.length - 1] >= 100 ? 'var(--up)' : 'var(--down)'} opacity="0.55" />
+          ))}
+        </svg>
+      )}
+    </div>
+  )
+}
+
+const MA_COLORS = { 5: 'var(--greed-1)', 20: 'var(--up)', 60: 'var(--fear-1)', 120: '#8b5cf6' }
+
+/** 일봉 캔들 + 이동평균 + 거래량. 상승 빨강, 하락 파랑(국내 관례) */
+export function CandleChart({ dates, ohlc, ma, days = 120 }) {
+  const [ref, width] = useWidth()
+  const [hover, setHover] = useState(null)
+  const n = Math.min(days, dates.length)
+  const s = dates.length - n
+  const slice = (a) => a.slice(s)
+  const d = slice(dates), o = slice(ohlc.open), h = slice(ohlc.high), l = slice(ohlc.low), c = slice(ohlc.close), v = slice(ohlc.volume)
+  const mas = Object.fromEntries(Object.entries(ma).map(([k, a]) => [k, slice(a)]))
+  const W = width || 600, H = 300, VH = 70, L = 4, R = 72, T = 10, GAP = 18
+  const all = [...h, ...l, ...Object.values(mas).flat()].filter((x) => x != null && x > 0)
+  const lo = Math.min(...all), hi = Math.max(...all)
+  const step = (W - L - R) / n
+  const x = (i) => L + step * (i + 0.5)
+  const y = scale(lo, hi, H - 4, T)
+  const vmax = Math.max(...v) || 1
+  const vy = (val) => H + GAP + VH - (val / vmax) * VH
+  const bw = Math.max(1, step * 0.65)
+  const ticks = d.map((dd, i) => [dd, i]).filter(([dd], i) => i > 0 && dd.slice(5, 7) !== d[i - 1].slice(5, 7))
+  const hiI = h.indexOf(Math.max(...h)), loI = l.indexOf(Math.min(...l.filter((z) => z > 0)))
+  const onMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const i = Math.floor((e.clientX - rect.left - L) / step)
+    setHover(i >= 0 && i < n ? i : null)
+  }
+  const hv = hover ?? n - 1
+  return (
+    <div ref={ref} className="chart candle">
+      <div className="candle-info">
+        <span>{d[hv]}</span>
+        <span>시 {num(o[hv])}</span><span>고 <em className="up">{num(h[hv])}</em></span>
+        <span>저 <em className="down">{num(l[hv])}</em></span><span>종 <b>{num(c[hv])}</b></span>
+        <span>거래량 {num(v[hv])}</span>
+      </div>
+      {width > 0 && (
+        <svg width={W} height={H + GAP + VH + 18} onMouseMove={onMove} onMouseLeave={() => setHover(null)}
+          role="img" aria-label="일봉 차트">
+          {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+            const val = lo + (hi - lo) * t
+            return (
+              <g key={t}>
+                <line x1={L} x2={W - R} y1={y(val)} y2={y(val)} stroke="var(--line)" />
+                <text x={W - R + 6} y={y(val) + 4} className="axis">{num(val)}</text>
+              </g>
+            )
+          })}
+          {d.map((_, i) => {
+            const up = c[i] >= o[i]
+            const col = up ? 'var(--up)' : 'var(--down)'
+            const top = y(Math.max(o[i], c[i])), bot = y(Math.min(o[i], c[i]))
+            return (
+              <g key={i}>
+                <line x1={x(i)} x2={x(i)} y1={y(h[i])} y2={y(l[i])} stroke={col} />
+                <rect x={x(i) - bw / 2} y={top} width={bw} height={Math.max(1, bot - top)} fill={col} />
+                <rect x={x(i) - bw / 2} y={vy(v[i])} width={bw} height={H + GAP + VH - vy(v[i])} fill={col} opacity="0.55" />
+              </g>
+            )
+          })}
+          {Object.entries(mas).map(([k, a]) => (
+            <path key={k} d={path(a, x, y)} fill="none" stroke={MA_COLORS[k]} strokeWidth="1.2" />
+          ))}
+          <text x={x(hiI)} y={y(h[hiI]) - 4} className="axis mark up" textAnchor="middle">최고 {num(h[hiI])}</text>
+          <text x={x(loI)} y={y(l[loI]) + 13} className="axis mark down" textAnchor="middle">최저 {num(l[loI])}</text>
+          <line x1={L} x2={W - R} y1={y(c[n - 1])} y2={y(c[n - 1])} stroke="var(--muted)" strokeDasharray="2 3" />
+          <rect x={W - R + 2} y={y(c[n - 1]) - 9} width={R - 4} height={18} rx="4"
+            fill={c[n - 1] >= o[n - 1] ? 'var(--up)' : 'var(--down)'} />
+          <text x={W - R + 6} y={y(c[n - 1]) + 4} className="axis now">{num(c[n - 1])}</text>
+          {hover != null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H + GAP + VH} stroke="var(--muted)" strokeDasharray="3 3" />}
+          <text x={L} y={H + GAP - 4} className="axis">거래량</text>
+          {ticks.map(([dd, i]) => (
+            <text key={dd} x={x(i)} y={H + GAP + VH + 14} className="axis" textAnchor="middle">{+dd.slice(5, 7)}월</text>
           ))}
         </svg>
       )}
