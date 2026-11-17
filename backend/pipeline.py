@@ -18,6 +18,9 @@ def main():
     print("1/5 지수·종목 목록 수집")
     indices = collect.fetch_indices()
     listing = collect.fetch_listing()
+    if len(listing) < 1000:  # KRX 목록이 비어 오는 날(가격이 모두 '-')은 네이버 목록으로 대신한다
+        print("  KRX 전 종목 목록이 비어 있어 네이버 금융 목록을 씁니다")
+        listing = collect.fetch_listing_live().drop(columns=["traded_at"])
     universe = collect.universe_from(listing)
     listing["in_universe"] = listing["code"].isin(universe["code"]).astype(int)
 

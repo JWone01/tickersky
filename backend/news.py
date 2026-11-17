@@ -37,6 +37,17 @@ GROUPS = {
     "셀트리온": {"prefix": ["셀트리온"]},
     "에코프로": {"prefix": ["에코프로"]},
 }
+# 이름은 같지만 그 그룹 계열사가 아닌 회사 (지분 관계 기준으로 확인한 것만)
+EXCLUDE = {
+    "SK": ["SK증권"],  # 2018년 SK그룹에서 분리
+    "삼성": ["삼성제약", "삼성공조", "삼성출판사"],
+    "HD현대": ["HDC", "HDC랩스", "HDC현대EP"],  # HDC그룹
+    "롯데": ["롯데관광개발", "롯데손해보험"],  # 별도 회사 / 2019년 매각
+    "GS": ["GST"],
+    "LS": ["LS증권"],  # 옛 이베스트투자증권, LS그룹 아님
+    "효성": ["효성오앤비"],
+    "KT": ["KT&G"],  # 옛 한국담배인삼공사, KT그룹 아님
+}
 MAX_AFFILIATES = 10
 
 # 뉴스 제목에서 자주 쓰는 줄임말 (긴 말부터 찾는다)
@@ -77,6 +88,8 @@ def _ts(dt):
 
 def group_of(name):
     for g, rule in GROUPS.items():
+        if name in EXCLUDE.get(g, []):
+            continue
         if name in rule.get("names", []) or any(name.startswith(p) for p in rule.get("prefix", [])):
             return g
     return None
@@ -88,6 +101,7 @@ def affiliates(group, listing):
     mask = listing["name"].isin(rule.get("names", []))
     for p in rule.get("prefix", []):
         mask |= listing["name"].str.startswith(p)
+    mask &= ~listing["name"].isin(EXCLUDE.get(group, []))
     return listing[mask].nlargest(MAX_AFFILIATES, "marcap")[["code", "name"]].to_dict("records")
 
 

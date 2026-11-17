@@ -124,7 +124,7 @@ function IndexStrip({ onHome }) {
       </button>
       {live && (
         <small className={`live strip-live ${live.open ? 'on' : ''}`}>
-          <i />{live.open ? `실시간 ${live.time}` : `${live.date} 장 마감`}
+          <i />{stamp(live)}
         </small>
       )}
     </div>
@@ -132,6 +132,10 @@ function IndexStrip({ onHome }) {
 }
 
 const arrow = (v) => (v > 0 ? '▲' : v < 0 ? '▼' : '')
+
+// 시각 표기는 화면 전체에서 두 가지로만: 장중 '실시간 15:08' · 장 끝난 뒤 '11.17 마감'
+const mmdd = (iso) => `${iso.slice(5, 7)}.${iso.slice(8, 10)}`
+const stamp = (live) => (live ? (live.open ? `실시간 ${live.time.slice(0, 5)}` : `${mmdd(live.date)} 마감`) : '')
 
 function Refresh({ onDone }) {
   const { data } = useApi('/api/status')
@@ -153,7 +157,7 @@ function Refresh({ onDone }) {
 
   return (
     <div className="refresh">
-      <span>{data ? `${data.asof} 장 마감 기준` : ''}</span>
+      <span title="투자매력도·일봉·과거 검증은 이 날짜 마감 자료로 계산해요">{data ? `분석 자료 ${mmdd(data.asof)} 마감` : ''}</span>
       <button onClick={start} disabled={busy}>{busy ? '불러오는 중…' : '새로고침'}</button>
     </div>
   )
@@ -170,7 +174,7 @@ const signed = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`
 /* ------------------------------------------------------------ 오늘의 시장 */
 
 function Dashboard({ onStock }) {
-  const ov = useApi('/api/overview')
+  const ov = usePolling('/api/overview', 60000)
   const live = useLiveMarket(10000)
   const [days, setDays] = useState(250)
   const hist = useApi(`/api/history?days=${days}`)
@@ -192,7 +196,7 @@ function Dashboard({ onStock }) {
             <section className="fcard fhero">
               <span className="fcard-head">
                 <b>지금 시장 분위기</b>
-                <small>{live ? (live.open ? `실시간 ${live.time.slice(0, 5)}` : `${live.date.slice(5).replace('-', '.')} 마감`) : d.asof.slice(5).replace('-', '.')}</small>
+                <small>{live ? stamp(live) : `${mmdd(d.asof)} 마감`}</small>
               </span>
               <span className="fcard-body">
                 <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br brr" />
@@ -213,7 +217,7 @@ function Dashboard({ onStock }) {
 
             <TopNews briefing={d.briefing} onStock={onStock} />
 
-            <MarketCard d={d} onStock={onStock} />
+            <MarketCard d={d} live={live} onStock={onStock} />
 
             {ex.data && <Extras d={ex.data} />}
 
@@ -535,7 +539,7 @@ function DayBars({ dates, values, format }) {
   )
 }
 
-function MarketCard({ d, onStock }) {
+function MarketCard({ d, live, onStock }) {
   const [mkt, setMkt] = useState('ALL')
   const [hover, setHover] = useState(null)
   const [movers, setMovers] = useState(null) // 누른 구분: up · flat · down
@@ -566,8 +570,11 @@ function MarketCard({ d, onStock }) {
       <div className="shell-card">
         <div className="usage-head">
           <div>
-            <b>오늘 장 마감</b>
-            <small>{d.asof} · 코스피·코스닥 {num(b.up + b.flat + b.down)}종목</small>
+            <b>{d.breadth_src === 'saved' ? '지난 장 마감' : live?.open ? '오늘 장 흐름' : '오늘 장 마감'}</b>
+            <small>
+              {d.breadth_src === 'saved' ? `${d.breadth_time} (실시간 목록을 못 받아 저장본)` : stamp(live) || d.breadth_time}
+              {' '}· 코스피·코스닥 {num(b.up + b.flat + b.down)}종목
+            </small>
           </div>
           <div className="seg">
             {Object.entries(MKT_NAME).map(([k, l]) => (
@@ -626,7 +633,7 @@ function MarketCard({ d, onStock }) {
             {[['개인', flows.indiv], ['외국인', flows.foreign], ['기관', flows.inst]].map(([k, v]) => (
               <span key={k}>{k} <b className={tone(v)}>{v > 0 ? '+' : ''}{num(v)}</b></span>
             ))}
-            <small>억원</small>
+            <small>억원{d.flows_date ? ` · ${mmdd(d.flows_date)} 마감` : ''}</small>
           </span>
         ) : <span className="muted">투자자별 매매 정보 없음</span>}
         <span className="muted">{MKT_NAME[mkt]} 기준</span>
@@ -863,7 +870,7 @@ function Stocks({ code, setCode }) {
             </button>
           ))}
         </nav>
-        {side === 'list' && <StockList code={code} setCode={setCode} pick={pick} />}
+        {side === 'list' && <StockList code={code} setCode={setCode} pick={pick} quote={live.quote} />}
         {side === 'chat' && (code
           ? <ChatPanel code={code} name={name} live={live} price={live.quote?.price} />
           : <div className="state">종목을 먼저 골라 주세요</div>)}
@@ -875,7 +882,7 @@ function Stocks({ code, setCode }) {
   )
 }
 
-function StockList({ code, setCode, pick }) {
+function StockList({ code, setCode, pick, quote }) {
   const [market, setMarket] = useState('ALL')
   const [sort, setSort] = useState('score')
   const [q, setQ] = useState('')
@@ -887,10 +894,10 @@ function StockList({ code, setCode, pick }) {
   const effSort = query && sort === 'score' ? 'marcap' : sort
   const [tick, setTick] = useState(0)
   const list = useApi(`/api/board?market=${market}&sort=${effSort}&q=${encodeURIComponent(query)}&limit=100`, [tick])
+  // 목록은 30초마다(배당 일정 확인 중이면 5초마다) 다시 받는다
   const warming = effSort === 'dividend' && list.data?.div_progress?.running
   useEffect(() => {
-    if (!warming) return
-    const t = setTimeout(() => setTick((n) => n + 1), 5000)
+    const t = setTimeout(() => setTick((n) => n + 1), warming ? 5000 : 30000)
     return () => clearTimeout(t)
   }, [warming, tick])
   const rows = list.data?.rows
@@ -946,7 +953,11 @@ function StockList({ code, setCode, pick }) {
                 <tr><th>#</th><th>종목명</th><th>현재가</th><th>전일대비</th><th>{third[0]}</th></tr>
               </thead>
               <tbody>
-                {d.rows.map((r, i) => (
+                {d.rows.map((x, i) => {
+                  // 선택한 종목은 왼쪽 상세와 같은 1초 시세를 쓴다 (두 가격이 다르게 보이지 않게)
+                  const r = x.code === code && quote?.price && quote.code === code
+                    ? { ...x, close: quote.price, change: quote.change, change_pct: quote.change_pct } : x
+                  return (
                   <tr key={r.code} className={r.code === code ? 'sel' : ''} onClick={() => pick(r.code)}>
                     <td className="muted">{i + 1}</td>
                     <td><b>{r.name}</b><small className="mtag">{r.market === 'KOSPI' ? '코스피' : '코스닥'}</small></td>
@@ -954,7 +965,8 @@ function StockList({ code, setCode, pick }) {
                     <td><Change change={r.change} pctv={r.change_pct} /></td>
                     <td>{third[1](r)}</td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
             {!d.rows.length && <div className="state">찾는 종목이 없어요.</div>}
@@ -1096,7 +1108,7 @@ function LiveTag({ q, connected }) {
   const open = q.status === 'OPEN' || q.source === 'kis'
   return (
     <small className={`live ${open ? 'on' : ''}`}>
-      <i />{open ? '실시간' : '장 마감'} {q.ts} · {q.source === 'kis' ? '한국투자증권' : '네이버 금융'}
+      <i />{open ? `실시간 ${q.ts}` : `${q.traded_at ? mmdd(q.traded_at) : ''} 마감`} · {q.source === 'kis' ? '한국투자증권' : '네이버 금융'}
     </small>
   )
 }

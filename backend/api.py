@@ -59,6 +59,8 @@ class State:
         self.flows = flows
         self.listing_db = stocks
         self.listing, self.listing_at = stocks, 0.0
+        self.listing_src = "saved"  # live · krx · saved
+        self.listing_time = self.idx.index[-1].strftime("%Y-%m-%d") + " 마감"
 
 
 S = State()
@@ -68,14 +70,25 @@ threading.Thread(target=dividend.warm, args=(list(S.signals.index),), daemon=Tru
 
 
 def live_listing():
-    """KRX 전 종목 시세. 60초 캐시, 실패하면 마지막 저장본을 쓴다."""
+    """전 종목 시세. 60초 캐시.
+
+    네이버 실시간 목록 → (실패 시) KRX 목록 → (실패 시) 마지막 저장본 순으로 쓴다.
+    S.listing_src에 지금 쓰는 출처와 기준 시각을 남겨 화면에 보여준다.
+    """
     if time.time() - S.listing_at > 60:
-        try:
-            fresh = collect.fetch_listing()
-            fresh["in_universe"] = fresh["code"].isin(S.signals.index).astype(int)
-            S.listing = fresh
-        except Exception:
-            pass
+        for src, fn in (("live", collect.fetch_listing_live), ("krx", collect.fetch_listing)):
+            try:
+                fresh = fn()
+                if len(fresh) < 1000:
+                    raise ValueError("목록이 너무 짧음")
+                fresh["in_universe"] = fresh["code"].isin(S.signals.index).astype(int)
+                # 실시간 목록에 없는 시가·고가·저가는 저장본으로 채우지 않는다(날짜가 다르므로)
+                S.listing, S.listing_src = fresh, src
+                ts = fresh["traded_at"].dropna().max() if "traded_at" in fresh else None
+                S.listing_time = (ts[:16].replace("T", " ") if isinstance(ts, str) else time.strftime("%Y-%m-%d %H:%M"))
+                break
+            except Exception:
+                continue
         S.listing_at = time.time()
     return S.listing
 
@@ -143,6 +156,9 @@ def overview():
         "breadth": breadth,
         "breadth_by": breadth_by,
         "concentration": {"top10": r(top10["amount"].sum() / total * 100, 1), "parts": parts},
+        # 오른·내린 종목 수의 출처와 기준 시각 (live: 실시간 목록, krx: KRX 목록, saved: 마지막 저장본)
+        "breadth_src": S.listing_src, "breadth_time": S.listing_time,
+        "flows_date": S.flows["date"].max().strftime("%Y-%m-%d") if S.flows is not None and len(S.flows) else None,
         "size_season": r(S.score["risk_appetite"].iloc[-1], 0),
         "flows": flows,
         "briefing": briefing(score, hv, comps),

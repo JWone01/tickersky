@@ -667,3 +667,11 @@ button.fcard:hover { transform: translateY(-2px); }
 /* 패널이 좁을 때 전일대비·배당 칸은 두 줄로 접힌다 (표가 패널 밖으로 밀려 잘리지 않게) */
 .tbl.list td:nth-child(4), .tbl.list td:nth-child(5) { white-space: normal; }
 .tbl.list td:nth-child(4) .up, .tbl.list td:nth-child(4) .down, .tbl.list td:nth-child(4) .flat { display: inline-block; }
+
+/* 좁은 화면: 상단 메뉴를 로고·버튼 아래 한 줄로 내린다 (전에는 폭이 2px로 줄어 안 보였음) */
+@media (max-width: 760px) {
+  .top { row-gap: 10px; }
+  .top .tabs { order: 3; flex: 1 0 100%; }
+  .top .tabs button { flex: 1; }
+  .top .refresh { margin-left: auto; }
+}
