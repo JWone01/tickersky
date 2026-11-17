@@ -11,6 +11,7 @@
 - 예상: 없으면 지난 기준일로 짐작한다. 1년 전 같은 날, 최근 13개월 기준일이 3번 이상이면(분기배당) 마지막 기준일 + 3개월.
   월말 기준일은 월말로 맞춘다(9/30 + 3개월 → 12/31). 회사가 날짜를 바꾸면 틀릴 수 있다.
 - 배당을 받으려면 기준일에 주주여야 하고, 결제가 2영업일 걸리므로 기준일 2영업일 전까지 산 주식이 해당된다.
+  기준일이 주말이면 그 전 마지막 영업일을 기준으로 2영업일 전이다.
   영업일은 주말만 뺀다(공휴일은 반영하지 않음).
 """
 import calendar
@@ -75,6 +76,15 @@ def _business_days_before(d, n):
     return d
 
 
+def _buy_dates(record):
+    """(배당 받으려면 이날까지 사야 하는 날, 배당락일). 기준일이 주말이면 그 전 금요일을 기준으로 센다
+    (토요일 기준일 → 수요일까지 산 주식)."""
+    settle = record
+    while settle.weekday() >= 5:
+        settle -= timedelta(days=1)
+    return _business_days_before(settle, 2), _business_days_before(settle, 1)
+
+
 def _add_months(d, k):
     y, m = divmod(d.month - 1 + k, 12)
     y, m = d.year + y, m + 1
@@ -135,8 +145,7 @@ def _load(code):
                    "kind": past[-1]["kind"], "confirmed": False}
     if nxt:
         nxt["d_day"] = (nxt["record"] - today).days
-        nxt["last_buy"] = _business_days_before(nxt["record"], 2)
-        nxt["ex_date"] = _business_days_before(nxt["record"], 1)
+        nxt["last_buy"], nxt["ex_date"] = _buy_dates(nxt["record"])
 
     def iso(r):
         return {k: (v.isoformat() if isinstance(v, date) else v) for k, v in r.items()}
@@ -177,7 +186,9 @@ def _refresh_dday(val):
     """저장해 둔 값의 D-day를 오늘 기준으로 다시 센다."""
     nd = val.get("next") if val else None
     if nd:
-        nd["d_day"] = (date.fromisoformat(nd["record"]) - date.today()).days
+        rec = date.fromisoformat(nd["record"])
+        nd["d_day"] = (rec - date.today()).days
+        nd["last_buy"], nd["ex_date"] = (x.isoformat() for x in _buy_dates(rec))
     return val
 
 

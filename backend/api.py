@@ -33,7 +33,11 @@ class State:
         score = comp.pivot(index="date", columns="signal", values="score")[SIGNAL_KEYS]
         raw = comp.pivot(index="date", columns="signal", values="raw")[SIGNAL_KEYS]
         sig = pd.read_sql("select * from stock_signals", db)
-        sig["reasons"] = sig["reasons"].map(json.loads)
+        # 설명 문장은 저장된 숫자로 다시 만든다 (문구를 고치면 파이프라인을 다시 돌리지 않아도 바로 반영)
+        try:
+            sig["reasons"] = sig.apply(lambda x: E._signal(x)[1], axis=1)
+        except Exception:
+            sig["reasons"] = sig["reasons"].map(json.loads)
         prices = pd.read_sql("select code, date, open, high, low, close, volume from stock_prices",
                              db, parse_dates=["date"])
         def optional(table, **kw):

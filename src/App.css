@@ -734,3 +734,8 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .watch-card .watch-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 28px; }
 .watch-card .watch-rows li + li { border-top: 0; }
 .watch-card .watch-rows li { border-bottom: 1px solid var(--line); }
+.strong-weak b { margin-left: 6px; font-weight: 600; }
+.strong-weak .sw-good { color: var(--greed-2); }
+.strong-weak .sw-bad { color: var(--fear-1); }
+/* 짐작한 배당일은 확정과 다르게: 점선 테두리 + 흐린 글자 */
+.div-badge.guess { color: var(--muted); border: 1px dashed var(--up); border-radius: 6px; padding: 0 5px; margin-left: 6px; font-weight: 600; opacity: 1; }

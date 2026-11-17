@@ -1626,6 +1626,31 @@ function FeatureCard({ no, title, active, onSelect, score, children }) {
   )
 }
 
+// 각 항목 순위(0~100, 높을수록 좋음)를 쉬운 이름으로
+const PART_NAMES = {
+  fin: ['이익 대비 주가', '재산 대비 주가', '자기자본 대비 이익', '이익 증가', '배당'],
+  chart: [null, '6개월 흐름', '코스피 대비 흐름', '거래량'], // 첫 칸(평균 주가선 배열)은 순위가 아닌 점수라 뺀다
+}
+
+/** 점수를 올린 항목과 깎은 항목 (등급이 높은데 약한 숫자가 보일 때 이유가 보이게) */
+function StrongWeak({ a }) {
+  const items = []
+  for (const k of ['fin', 'chart']) {
+    a[k]?.ranks?.forEach((v, i) => v != null && PART_NAMES[k][i] && items.push({ name: PART_NAMES[k][i], v }))
+  }
+  if (items.length < 2) return null
+  items.sort((x, y) => y.v - x.v)
+  const best = items.slice(0, 2), worst = items.slice(-2).reverse()
+  const lvl = (v) => (v >= 50 ? `상위 ${Math.max(1, Math.round(100 - v))}%` : `하위 ${Math.max(1, Math.round(v))}%`)
+  return (
+    <p className="note strong-weak">
+      점수를 올린 항목: {best.map((x) => <b key={x.name} className="sw-good">{x.name}({lvl(x.v)})</b>)}
+      <br />점수를 깎은 항목: {worst.map((x) => <b key={x.name} className="sw-bad">{x.name}({lvl(x.v)})</b>)}
+      <br /><small className="muted">등급은 여러 항목을 합친 상대 순위라, 약한 항목이 있어도 높게 나올 수 있어요.</small>
+    </p>
+  )
+}
+
 function AttractPanel({ a, reasons }) {
   const [part, setPart] = useState(a?.fin ? 'fin' : 'chart')
   if (!a) {
@@ -1645,7 +1670,7 @@ function AttractPanel({ a, reasons }) {
     ],
     chart: [
       ['이동평균선 배열', cur.trend == null ? '–' : `${cur.trend}점`],
-      ['최근 6개월 수익률', pctTxt(cur.mom6)],
+      ['6개월 흐름 (최근 한 달 제외)', pctTxt(cur.mom6)],
       ['코스피 대비 (3개월)', pctTxt(cur.rs3)],
       ['최근 거래량 (평소 대비)', cur.vol_ratio == null ? '–' : `${Math.round(cur.vol_ratio * 100)}%`],
     ],
@@ -1669,6 +1694,7 @@ function AttractPanel({ a, reasons }) {
         <div><small>등급</small><Grade g={a.grade} size="lg" /></div>
         <div><small>전체 순위</small><b>{a.rank}위</b><em className="muted">/ {a.rank_of}종목</em></div>
       </div>
+      <StrongWeak a={a} />
       {h.length >= 2
         ? <MiniLine data={h.map((x) => x.score)} unit="점" color="var(--accent)" />
         : <small className="muted">점수 변화 그래프는 날마다 기록이 쌓이면 나타나요.</small>}

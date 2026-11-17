@@ -216,7 +216,7 @@ def _signal(r):
            else "약세" if s >= 30 else "강한 약세")
     why = []
     if r.trend == 100:
-        why.append("꾸준히 오르는 상승 추세예요")
+        why.append("지금은 짧은·긴 평균 주가선이 위에서부터 차례로 놓인 상승 추세예요")
     elif r.close < r.ma60 and r.ma60 < r.ma120:
         why.append("석 달·반년 평균 주가 아래로 내려간 하락 추세예요")
     elif r.close < r.ma60:
@@ -225,7 +225,9 @@ def _signal(r):
         why.append("석 달 평균 주가 위에서 버티고 있어요")
     top = 100 - r.mom_rank
     rank = f"상위 {top:.0f}%" if top <= 50 else f"하위 {r.mom_rank:.0f}%"
-    why.append(f"최근 6개월 {r.mom6:+.1f}%로, 분석 종목 중 {rank}예요")
+    # 6개월 흐름은 최근 한 달을 뺀 값이라(짧은 반짝 움직임 제외) 최근 한 달을 따로 적어 서로 어긋나 보이지 않게 한다
+    why.append(f"6개월 전부터 한 달 전까지 {r.mom6:+.1f}%로, 분석 종목 중 {rank}예요")
+    why.append(f"최근 한 달은 {r.ret20:+.1f}% {'올랐어요' if r.ret20 > 0 else '내렸어요' if r.ret20 < 0 else '그대로예요'}")
     why.append(f"최근 3개월 코스피보다 {abs(r.rs3):.1f}% {'더 올랐어요' if r.rs3 > 0 else '부진했어요'}")
     if r.rsi >= 75:
         why.insert(0, "최근 짧은 기간에 빠르게 올랐어요")
