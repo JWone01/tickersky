@@ -346,8 +346,13 @@ BOARD_SORT = {
 
 
 @app.get("/api/board")
-def board(market: str = "ALL", q: str = "", sort: str = "marcap", limit: int = 100):
+def board(market: str = "ALL", q: str = "", sort: str = "marcap", limit: int = 100, codes: str = ""):
     df = live_listing().copy()
+    if codes:  # 관심종목: 담은 순서대로
+        order = [c for c in codes.split(",") if c][:50]
+        df = df[df["code"].isin(order)].copy()
+        df["_o"] = df["code"].map({c: i for i, c in enumerate(order)})
+        df = df.sort_values("_o")
     if market in ("KOSPI", "KOSDAQ"):
         df = df[df["market"] == market]
     if q:
@@ -365,7 +370,7 @@ def board(market: str = "ALL", q: str = "", sort: str = "marcap", limit: int = 1
         df = df[df["code"].isin(divs)].copy()
         df["div_d"] = df["code"].map(lambda c: divs[c]["d_day"])
         df = df.sort_values(["div_d", "marcap"], ascending=[True, False]).head(limit)
-    else:
+    elif not codes:
         col, asc = BOARD_SORT.get(sort, BOARD_SORT["marcap"])
         df = df.sort_values(col, ascending=asc).head(limit)
     rows = []
@@ -637,6 +642,33 @@ def stock_dividend(code: str):
     if s is None:
         raise HTTPException(503, "배당 정보를 불러오지 못했어요")
     return s
+
+
+_div_asked = set()
+
+
+@app.get("/api/quotes")
+def quotes_view(codes: str):
+    """여러 종목의 지금 시세 + 다음 배당 D-day (관심종목·알림용). 최대 50개."""
+    cs = [c for c in codes.split(",") if c][:50]
+    try:
+        q = realtime.quotes(cs)
+    except Exception as e:
+        raise HTTPException(503, f"시세를 불러오지 못했어요 ({e})")
+    out = []
+    for c in cs:
+        x = q.get(c)
+        if not x:
+            continue
+        dv = dividend.cached(c)
+        if dv is None and c not in _div_asked:  # 처음 보는 종목은 배당 일정을 뒤에서 찾아 둔다 (다음 확인 때 붙는다)
+            _div_asked.add(c)
+            threading.Thread(target=dividend.schedule, args=(c,), daemon=True).start()
+        nd = (dv or {}).get("next")
+        out.append({"code": c, "name": x.get("name") or _name_of(c), "price": x["price"], "change": x["change"],
+                    "change_pct": x["change_pct"], "open": x.get("status", "OPEN") == "OPEN",
+                    "div": {k: nd.get(k) for k in ("d_day", "record", "last_buy", "confirmed")} if nd else None})
+    return {"items": out, "time": time.strftime("%H:%M:%S")}
 
 
 @app.get("/api/live/source")

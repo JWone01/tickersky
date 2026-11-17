@@ -3,6 +3,7 @@ import './App.css'
 import { AnalogChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGauge } from './charts.jsx'
 import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
 import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth.jsx'
+import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
 const TABS = [
@@ -114,6 +115,8 @@ export default function App() {
         {tab === 'stocks' && <Stocks code={code} setCode={setStock} />}
         {tab === 'backtest' && <Backtest />}
       </main>
+
+      <WatchAlerts onStock={openStock} />
 
       <footer className="foot">
         시장 상황과 공개된 계산 규칙에 따른 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다.
@@ -296,7 +299,7 @@ function Dashboard({ onStock }) {
 
             <MarketCard d={d} live={live} onStock={onStock} />
 
-            {ex.data && <Extras d={ex.data} live={live} onStock={onStock} />}
+            <WatchCard onStock={onStock} />
 
             <section className="card wide">
               <h2>왜 이런 분위기일까요?</h2>
@@ -317,6 +320,8 @@ function Dashboard({ onStock }) {
                 })}
               </div>
             </section>
+
+            {ex.data && <Extras d={ex.data} live={live} onStock={onStock} />}
 
             <section className="card wide">
               <h2>
@@ -956,7 +961,7 @@ function Backtest() {
 /* ------------------------------------------------------------ 종목 (목록 + 상세) */
 
 const SORTS = [
-  ['score', '투자매력도순'], ['amount', '거래대금 상위'], ['marcap', '시가총액'],
+  ['watch', '★ 관심종목'], ['score', '투자매력도순'], ['amount', '거래대금 상위'], ['marcap', '시가총액'],
   ['up', '상승'], ['down', '하락'], ['volume', '거래량 상위'], ['dividend', '배당 빠른 순'],
 ]
 
@@ -1033,6 +1038,7 @@ function Stocks({ code, setCode }) {
 }
 
 function StockList({ code, setCode, pick, quote }) {
+  const auth = useAuth()
   const [market, setMarket] = useState('ALL')
   const [sort, setSort] = useState('score')
   const [q, setQ] = useState('')
@@ -1041,9 +1047,12 @@ function StockList({ code, setCode, pick, quote }) {
     const t = setTimeout(() => setQuery(q.trim()), 250)
     return () => clearTimeout(t)
   }, [q])
-  const effSort = query && sort === 'score' ? 'marcap' : sort
+  const effSort = query && (sort === 'score' || sort === 'watch') ? 'marcap' : sort
   const [tick, setTick] = useState(0)
-  const list = useApi(`/api/board?market=${market}&sort=${effSort}&q=${encodeURIComponent(query)}&limit=100`, [tick])
+  const watchCodes = auth.watch.map((w) => w.code).join(',')
+  const listPath = effSort !== 'watch' ? `/api/board?market=${market}&sort=${effSort}&q=${encodeURIComponent(query)}&limit=100`
+    : watchCodes ? `/api/board?sort=watch&codes=${watchCodes}` : null
+  const list = useApi(listPath, [tick])
   // 목록은 30초마다(배당 일정 확인 중이면 5초마다) 다시 받는다
   const warming = effSort === 'dividend' && list.data?.div_progress?.running
   useEffect(() => {
@@ -1055,7 +1064,13 @@ function StockList({ code, setCode, pick, quote }) {
     if (!code && rows?.length) setCode(rows[0].code, true)
   }, [code, rows, setCode])
 
+  const alertText = (c) => {
+    const w = auth.watchOf(c)
+    if (!w?.above && !w?.below) return <small className="muted">–</small>
+    return <small className="alert-cell">{w.above ? `${num(w.above)}↑` : ''}{w.above && w.below ? ' ' : ''}{w.below ? `${num(w.below)}↓` : ''}</small>
+  }
   const third = {
+    watch: ['알림', (r) => alertText(r.code)],
     score: ['투자매력도', (r) => (r.grade ? <><Grade g={r.grade} /> <small>{r.score}점</small></> : '–')],
     amount: ['거래대금', (r) => eokFmt(r.amount)],
     marcap: ['시가총액', (r) => eokFmt(r.marcap)],
@@ -1095,7 +1110,14 @@ function StockList({ code, setCode, pick, quote }) {
           {prog?.running && ` · 배당 일정 확인 중 (${prog.done}/${prog.total})`}
         </small>
       )}
-      <Loading state={list}>
+      {effSort === 'watch' && !auth.user && (
+        <div className="state">로그인하면 관심종목을 모아 볼 수 있어요.
+          <button className="btn primary sm-top" onClick={() => auth.open('login')}>로그인</button></div>
+      )}
+      {effSort === 'watch' && auth.user && !watchCodes && (
+        <div className="state">아직 담은 종목이 없어요. 종목 이름 옆 ☆를 눌러 담아 보세요.</div>
+      )}
+      {listPath && <Loading state={list}>
         {(d) => (
           <div className="scroll list-scroll">
             <table className="tbl list">
@@ -1122,7 +1144,7 @@ function StockList({ code, setCode, pick, quote }) {
             {!d.rows.length && <div className="state">찾는 종목이 없어요.</div>}
           </div>
         )}
-      </Loading>
+      </Loading>}
     </>
   )
 }
@@ -1148,7 +1170,7 @@ function StockDetail({ code, live, onBack, onName, onSide, side }) {
               <button className="back" onClick={onBack} aria-label="목록으로">←</button>
               <div className="sd-title">
                 <h2>
-                  {d.name} <small>{d.code}{d.market ? ` · ${d.market === 'KOSPI' ? '코스피' : '코스닥'}` : ''}</small>
+                  {d.name} <StarButton code={d.code} /> <small>{d.code}{d.market ? ` · ${d.market === 'KOSPI' ? '코스피' : '코스닥'}` : ''}</small>
                   <DivBadge nd={nd} onClick={() => setTab('info')} />
                 </h2>
                 <div className="sd-price">
@@ -1165,6 +1187,7 @@ function StockDetail({ code, live, onBack, onName, onSide, side }) {
                   </button>
                 )}
                 <div className="sd-quick">
+                  <AlertButton code={d.code} name={d.name} price={price} />
                   <button className={side === 'chat' ? 'on' : ''} onClick={() => onSide('chat')}>💬 채팅</button>
                   <button className={side === 'news' ? 'on' : ''} onClick={() => onSide('news')}>📰 뉴스</button>
                 </div>

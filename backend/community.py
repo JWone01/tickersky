@@ -67,6 +67,17 @@ messages = Table(
     Column("admin", Integer, nullable=False, default=0),
     Column("hidden", Integer, nullable=False, default=0),
 )
+# 관심종목과 알림 조건. 알림은 화면이 열려 있을 때 브라우저가 확인한다(한 번 울리면 그 조건은 꺼진다)
+watchlist = Table(
+    "watchlist", meta,
+    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("code", String(12), nullable=False),
+    Column("above", Float),  # 이 가격 이상이 되면 알림
+    Column("below", Float),  # 이 가격 이하가 되면 알림
+    Column("div_alert", Integer, nullable=False, default=1),  # 배당기준일 3일 전 알림
+    Column("created", BigInteger, nullable=False),
+    UniqueConstraint("user_id", "code"),
+)
 meta.create_all(db)
 
 
@@ -206,7 +217,50 @@ def me(ks_session: str | None = Cookie(None)):
     if not u:
         return {"user": None}
     return {"user": {"username": u["username"], "is_admin": u["is_admin"]},
-            "holdings": list(_holdings_of(u["id"]).values())}
+            "holdings": list(_holdings_of(u["id"]).values()), "watch": _watch_of(u["id"])}
+
+
+# ---------------------------------------------------------------- 관심종목 · 알림
+
+MAX_WATCH = 50
+
+
+def _watch_of(user_id):
+    with db.connect() as c:
+        rows = c.execute(select(watchlist).where(watchlist.c.user_id == user_id)
+                         .order_by(watchlist.c.created)).all()
+    return [{"code": r.code, "above": r.above, "below": r.below, "div_alert": bool(r.div_alert)} for r in rows]
+
+
+class Watch(BaseModel):
+    above: float | None = Field(None, gt=0, le=10 ** 9)
+    below: float | None = Field(None, gt=0, le=10 ** 9)
+    div_alert: bool = True
+
+
+@router.put("/api/me/watch/{code}")
+def set_watch(code: str, body: Watch, ks_session: str | None = Cookie(None)):
+    """관심종목 추가 또는 알림 조건 바꾸기."""
+    u = _require(ks_session)
+    if not re.fullmatch(r"[0-9A-Z]{6}", code):
+        raise HTTPException(400, "종목 코드가 올바르지 않아요")
+    with db.begin() as c:
+        old = c.execute(select(watchlist.c.created).where(watchlist.c.user_id == u["id"], watchlist.c.code == code)).first()
+        if not old and len(_watch_of(u["id"])) >= MAX_WATCH:
+            raise HTTPException(400, f"관심종목은 {MAX_WATCH}개까지 담을 수 있어요")
+        c.execute(delete(watchlist).where(watchlist.c.user_id == u["id"], watchlist.c.code == code))
+        c.execute(insert(watchlist).values(user_id=u["id"], code=code, above=body.above, below=body.below,
+                                           div_alert=int(body.div_alert),
+                                           created=old.created if old else int(time.time() * 1000)))
+    return {"watch": _watch_of(u["id"])}
+
+
+@router.delete("/api/me/watch/{code}")
+def remove_watch(code: str, ks_session: str | None = Cookie(None)):
+    u = _require(ks_session)
+    with db.begin() as c:
+        c.execute(delete(watchlist).where(watchlist.c.user_id == u["id"], watchlist.c.code == code))
+    return {"watch": _watch_of(u["id"])}
 
 
 class Holding(BaseModel):

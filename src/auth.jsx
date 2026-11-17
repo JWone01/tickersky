@@ -19,10 +19,10 @@ const call = async (path, method = 'GET', body) => {
 }
 
 export function AuthProvider({ children }) {
-  const [me, setMe] = useState({ user: null, holdings: [] })
+  const [me, setMe] = useState({ user: null, holdings: [], watch: [] })
   const [modal, setModal] = useState(null) // 'login' | 'account' | null
 
-  const reload = useCallback(() => call('/api/me').then((d) => setMe({ user: d.user, holdings: d.holdings ?? [] })).catch(() => {}), [])
+  const reload = useCallback(() => call('/api/me').then((d) => setMe({ user: d.user, holdings: d.holdings ?? [], watch: d.watch ?? [] })).catch(() => {}), [])
   useEffect(() => { reload() }, [reload])
 
   const value = {
@@ -41,6 +41,18 @@ export function AuthProvider({ children }) {
     removeHolding: async (code) => {
       const d = await call(`/api/me/holdings/${code}`, 'DELETE')
       setMe((m) => ({ ...m, holdings: d.holdings }))
+    },
+    watchOf: (code) => me.watch.find((w) => w.code === code),
+    // 관심종목 추가·알림 조건 바꾸기. 로그인 전이면 로그인 창을 연다
+    setWatch: async (code, body = {}) => {
+      if (!me.user) { setModal('login'); return false }
+      const d = await call(`/api/me/watch/${code}`, 'PUT', { div_alert: true, ...body })
+      setMe((m) => ({ ...m, watch: d.watch }))
+      return true
+    },
+    unwatch: async (code) => {
+      const d = await call(`/api/me/watch/${code}`, 'DELETE')
+      setMe((m) => ({ ...m, watch: d.watch }))
     },
     linkKis: async (form) => {
       const d = await call('/api/me/broker/kis', 'POST', form)
