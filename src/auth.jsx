@@ -68,7 +68,7 @@ export function AccountButton() {
     : <button className="acct primary" onClick={() => a.open('login')}>로그인</button>
 }
 
-function Modal({ title, onClose, children }) {
+export function Modal({ title, onClose, children, wide = false }) {
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && onClose()
     addEventListener('keydown', k)
@@ -76,7 +76,7 @@ function Modal({ title, onClose, children }) {
   }, [onClose])
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal card" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div className={`modal card ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head"><h2>{title}</h2><button className="x" onClick={onClose} aria-label="닫기">×</button></div>
         {children}
       </div>

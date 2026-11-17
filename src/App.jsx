@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { AnalogChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGauge } from './charts.jsx'
 import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
-import { AccountButton, AuthProvider, SourceBadge, useAuth } from './auth.jsx'
+import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
 const TABS = [
@@ -213,7 +213,7 @@ function Dashboard({ onStock }) {
 
             <TopNews briefing={d.briefing} onStock={onStock} />
 
-            <MarketCard d={d} />
+            <MarketCard d={d} onStock={onStock} />
 
             {ex.data && <Extras d={ex.data} />}
 
@@ -535,9 +535,10 @@ function DayBars({ dates, values, format }) {
   )
 }
 
-function MarketCard({ d }) {
+function MarketCard({ d, onStock }) {
   const [mkt, setMkt] = useState('ALL')
   const [hover, setHover] = useState(null)
+  const [movers, setMovers] = useState(null) // 누른 구분: up · flat · down
   const hist = useApi('/api/history?days=30')
   const ready = useReady()
   const b = d.breadth_by?.[mkt] ?? d.breadth
@@ -582,14 +583,20 @@ function MarketCard({ d }) {
 
         <ul className="legend-rows" onMouseLeave={() => setHover(null)}>
           {parts.map((p) => (
-            <li key={p.key} className={hover && hover !== p.key ? 'dim' : ''} onMouseEnter={() => setHover(p.key)}>
+            <li key={p.key} className={`clickable ${hover && hover !== p.key ? 'dim' : ''}`} onMouseEnter={() => setHover(p.key)}
+              onClick={() => setMovers(p.key)} role="button" tabIndex={0} title={`${p.label} 목록 보기`}
+              onKeyDown={(e) => e.key === 'Enter' && setMovers(p.key)}>
               <i style={{ background: p.color }} />
               <span>{p.label}</span>
               <b><CountNum value={p.value} /></b>
               <em>{total ? Math.round((p.value / total) * 100) : 0}%</em>
+              <span className="chev">›</span>
             </li>
           ))}
         </ul>
+        <p className="legend-hint">누르면 종목 목록과 지난 날짜를 볼 수 있어요</p>
+        {movers && <MoversModal group={movers} market={mkt} onClose={() => setMovers(null)}
+          onStock={(c) => { setMovers(null); onStock(c) }} />}
 
         <div className="perday-head">
           <span>최근 30일 시장 분위기</span>
@@ -625,6 +632,71 @@ function MarketCard({ d }) {
         <span className="muted">{MKT_NAME[mkt]} 기준</span>
       </footer>
     </section>
+  )
+}
+
+const GROUP_NAME = { up: '오른 종목', flat: '보합', down: '내린 종목' }
+
+/** 날짜별 오른·보합·내린 종목 목록 */
+function MoversModal({ group: g0, market: m0, onClose, onStock }) {
+  const [group, setGroup] = useState(g0)
+  const [market, setMarket] = useState(m0)
+  const [date, setDate] = useState('')
+  const [shown, setShown] = useState(100)
+  const res = useApi(`/api/movers?date=${date}&market=${market}`)
+  const d = res.data
+  const dates = d ? [...d.dates].reverse() : []
+  const idx = d ? dates.indexOf(d.date) : -1
+  const go = (dt) => { setDate(dt); setShown(100) }
+  const rows = d?.rows[group] ?? []
+  return (
+    <Modal title="오른 종목 · 내린 종목" onClose={onClose} wide>
+      <div className="movers-bar">
+        <button className="btn sm-nav" disabled={!d || idx >= dates.length - 1} onClick={() => go(dates[idx + 1])} aria-label="전날">‹</button>
+        <select value={d?.date ?? ''} onChange={(e) => go(e.target.value)} aria-label="날짜">
+          {dates.map((dt) => <option key={dt} value={dt}>{dt.replace(/-/g, '.')}</option>)}
+        </select>
+        <button className="btn sm-nav" disabled={!d || idx <= 0} onClick={() => go(dates[idx - 1])} aria-label="다음 날">›</button>
+        {d?.live && <span className="live on"><i />오늘 · 실시간</span>}
+        <span className="seg">
+          {Object.entries(MKT_NAME).map(([k, l]) => (
+            <button key={k} className={market === k ? 'on' : ''} onClick={() => { setMarket(k); setShown(100) }}>{l}</button>
+          ))}
+        </span>
+      </div>
+      <div className="movers-tabs">
+        {['up', 'flat', 'down'].map((k) => (
+          <button key={k} className={`${k} ${group === k ? 'on' : ''}`} onClick={() => { setGroup(k); setShown(100) }}>
+            {GROUP_NAME[k]} <b>{d ? num(d.counts[k]) : '–'}</b>
+          </button>
+        ))}
+      </div>
+      <Loading state={res}>
+        {() => (
+          <div className="movers-list scroll">
+            <table className="tbl list">
+              <thead><tr><th>#</th><th>종목명</th><th>종가</th><th>등락률</th><th>거래대금</th></tr></thead>
+              <tbody>
+                {rows.slice(0, shown).map((r, i) => (
+                  <tr key={r.code} onClick={() => onStock(r.code)} title="종목 화면으로">
+                    <td className="muted">{i + 1}</td>
+                    <td><b>{r.name}</b><small className="mtag">{r.market === 'KOSPI' ? '코스피' : '코스닥'}</small></td>
+                    <td>{num(r.close)}</td>
+                    <td className={tone(r.change_pct)}>{pct(r.change_pct)}</td>
+                    <td>{eokFmt(r.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!rows.length && <div className="state">해당하는 종목이 없어요.</div>}
+            {rows.length > shown && (
+              <button className="btn more" onClick={() => setShown(shown + 100)}>더 보기 ({num(rows.length - shown)}개 남음)</button>
+            )}
+          </div>
+        )}
+      </Loading>
+      <p className="note">오늘은 실시간 목록, 지난 날짜는 한국거래소(KRX) 기록이에요. 우선주와 스팩은 빼고 셌어요.</p>
+    </Modal>
   )
 }
 
@@ -840,6 +912,8 @@ function StockList({ code, setCode, pick }) {
 
 function StockDetail({ code, live, onBack, onName, onSide, side }) {
   const s = useApi(`/api/stock/${code}`)
+  const div = useApi(`/api/stock/${code}/dividend`)
+  const nd = div.data?.next
   const [tab, setTab] = useState('chart')
   const name = s.data?.name
   useEffect(() => { if (name) onName(name) }, [name, onName])
@@ -856,7 +930,10 @@ function StockDetail({ code, live, onBack, onName, onSide, side }) {
             <div className="sd-head">
               <button className="back" onClick={onBack} aria-label="목록으로">←</button>
               <div className="sd-title">
-                <h2>{d.name} <small>{d.code}{d.market ? ` · ${d.market === 'KOSPI' ? '코스피' : '코스닥'}` : ''}</small></h2>
+                <h2>
+                  {d.name} <small>{d.code}{d.market ? ` · ${d.market === 'KOSPI' ? '코스피' : '코스닥'}` : ''}</small>
+                  <DivBadge nd={nd} onClick={() => setTab('info')} />
+                </h2>
                 <div className="sd-price">
                   <strong key={price} className={`${tone(chgPct)} ${q ? 'flash' : ''}`}>{num(price)}원</strong>
                   {chgPct != null && <span>어제보다 <Change change={chg} pctv={chgPct} /></span>}
@@ -904,12 +981,56 @@ function StockDetail({ code, live, onBack, onName, onSide, side }) {
                 <dt>재산 대비 주가 (PBR)</dt><dd>{d.fund?.pbr ? `${d.fund.pbr.toFixed(2)}배` : '–'}</dd>
                 <dt>배당수익률</dt><dd>{d.fund?.div != null ? `${d.fund.div.toFixed(2)}%` : '–'}</dd>
                 <dt>ROE (자기자본 대비 이익)</dt><dd>{d.fund?.roe != null ? `${d.fund.roe.toFixed(1)}%` : '–'}</dd>
+                <DivRows div={div} />
               </dl>
             )}
           </>
         )
       }}
     </Loading>
+  )
+}
+
+const md = (iso) => (iso ? `${+iso.slice(5, 7)}월 ${+iso.slice(8, 10)}일` : '–')
+
+/** 배당기준일이 14일 안이면 종목 코드 옆에 빨간 'D-n' */
+function DivBadge({ nd, onClick }) {
+  if (!nd || nd.d_day < 0 || nd.d_day > 14) return null
+  const dd = nd.d_day === 0 ? 'D-day' : `D-${nd.d_day}`
+  return (
+    <button className={`div-badge ${nd.confirmed ? '' : 'guess'}`} onClick={onClick}
+      title={`배당기준일 ${md(nd.record)}${nd.confirmed ? '' : '(지난 일정으로 짐작)'} · ${md(nd.last_buy)}까지 산 주식이 받아요${nd.per_share ? ` · 1주당 ${num(nd.per_share)}원${nd.confirmed ? '' : '(지난번)'}` : ''}`}>
+      배당 {dd}{nd.confirmed ? '' : ' 예상'}
+    </button>
+  )
+}
+
+/** 종목정보 탭의 배당 줄 */
+function DivRows({ div }) {
+  if (div.loading) return <><dt>다음 배당</dt><dd className="muted">공시 확인 중…</dd></>
+  const nd = div.data?.next
+  const last = div.data?.history?.[0]
+  if (!nd && !last) return <><dt>다음 배당</dt><dd className="muted">최근 1년 배당 공시가 없어요</dd></>
+  return (
+    <>
+      {nd && (
+        <>
+          <dt>다음 배당기준일</dt>
+          <dd>
+            {md(nd.record)} <span className={nd.d_day <= 14 ? 'up' : 'muted'}>(D-{nd.d_day})</span>
+            {' '}<small className="muted">{nd.confirmed ? '공시로 확정' : '지난 일정으로 짐작'}</small>
+          </dd>
+          <dt>받으려면</dt><dd>{md(nd.last_buy)}까지 산 주식 <small className="muted">(결제 2영업일, 공휴일 미반영)</small></dd>
+        </>
+      )}
+      {(nd?.per_share || last?.per_share) && (
+        <>
+          <dt>{nd?.confirmed ? '1주당 배당금' : '최근 1주당 배당금'}</dt>
+          <dd>{num(nd?.confirmed ? nd.per_share : last.per_share)}원 {(nd?.kind || last?.kind) && <small className="muted">{nd?.kind || last?.kind}</small>}</dd>
+        </>
+      )}
+      {nd?.pay && <><dt>지급 예정일</dt><dd>{md(nd.pay)}</dd></>}
+    </>
   )
 }
 

@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 
-from . import collect, engine as E, news, pipeline, realtime
+from . import collect, dividend, engine as E, movers, news, pipeline, realtime
 from .community import hub, router as community_router
 from .db import engine as db
 from .env import load_env
@@ -522,6 +522,50 @@ def disclosure(code: str):
         return {"items": news.disclosures(code)}
     except Exception as e:
         raise HTTPException(503, f"공시를 불러오지 못했어요 ({e})")
+
+
+# ---------------------------------------------------------------- 날짜별 등락 종목 · 배당
+
+def _live_day():
+    try:
+        return live_market()["date"]
+    except Exception:
+        return S.market.index[-1].strftime("%Y-%m-%d")
+
+
+@app.get("/api/movers")
+def movers_view(date: str = "", market: str = "ALL"):
+    """그날 오른·보합·내린 종목. date를 비우면 가장 최근 거래일(장중이면 실시간)."""
+    live_day = _live_day()
+    dates = [d.strftime("%Y-%m-%d") for d in S.market.index[-30:]]
+    if live_day > dates[-1]:
+        dates = dates[1:] + [live_day]
+    day = date or dates[-1]
+    try:
+        df = movers.for_day(day, live_listing(), live_day)
+    except Exception as e:
+        raise HTTPException(503, str(e))
+    if market in ("KOSPI", "KOSDAQ"):
+        df = df[df["market"] == market]
+
+    def pack(g, asc):
+        g = g.sort_values(["change_pct", "amount"], ascending=[asc, False])
+        return [{"code": x.code, "name": x.name, "market": x.market, "close": r(x.close, 0),
+                 "change_pct": r(x.change_pct), "amount": r(x.amount / 1e8, 0)} for x in g.itertuples()]
+
+    groups = {"up": pack(df[df["change_code"] == 1], False), "flat": pack(df[df["change_code"] == 3], False),
+              "down": pack(df[df["change_code"] == 2], True)}
+    return {"date": day, "dates": dates, "live": day == live_day, "market": market,
+            "counts": {k: len(v) for k, v in groups.items()}, "rows": groups}
+
+
+@app.get("/api/stock/{code}/dividend")
+def stock_dividend(code: str):
+    """다음 배당기준일(확정/예상)과 최근 배당. 공시를 읽어 6시간 보관."""
+    s = dividend.schedule(code)
+    if s is None:
+        raise HTTPException(503, "배당 정보를 불러오지 못했어요")
+    return s
 
 
 @app.get("/api/live/source")
