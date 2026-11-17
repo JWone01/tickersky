@@ -17,6 +17,7 @@ import time
 
 from sqlalchemy import delete, func, insert, select
 
+from . import realtime
 from .community import _public, anon_name, messages, users
 from .db import engine as db
 
@@ -152,6 +153,11 @@ async def run(hub, step=0.25):
             q = hub.last.get(code)
             if code not in filled:
                 filled.add(code)
+                if not q:  # 첫 시세가 오기 전이면 직접 받아 수량·수익률이 제대로 붙게 한다
+                    try:
+                        q = (await asyncio.to_thread(realtime.quotes, [code])).get(code)
+                    except Exception:
+                        q = None
                 old = await asyncio.to_thread(backfill, bot_ids, code, q)
                 if old:
                     await hub.broadcast(code, {"type": "reload"})

@@ -63,17 +63,18 @@ def naver_quotes(codes, kind="stock"):
     return out
 
 
-def naver_minutes(code, day, kind="item"):
-    """day(YYYYMMDD)의 1분봉. [{t, o, h, l, c, v}]"""
+def naver_minutes(code, day, kind="item", start=None):
+    """start(YYYYMMDD, 기본 day)부터 day까지의 1분봉. [{d, t, o, h, l, c, v}]"""
     url = f"{NAVER_CHART}/{kind}/{code}/minute"
-    res = requests.get(url, params={"startDateTime": f"{day}0900", "endDateTime": f"{day}1530"},
-                       headers=UA, timeout=8)
+    res = requests.get(url, params={"startDateTime": f"{start or day}0900", "endDateTime": f"{day}1530"},
+                       headers=UA, timeout=10)
     res.raise_for_status()
     bars = []
     for b in res.json() or []:
         t = b["localDateTime"]
-        bars.append({"t": f"{t[8:10]}:{t[10:12]}", "o": b["openPrice"], "h": b["highPrice"],
-                     "l": b["lowPrice"], "c": b["currentPrice"], "v": b.get("accumulatedTradingVolume") or 0})
+        bars.append({"d": f"{t[:4]}-{t[4:6]}-{t[6:8]}", "t": f"{t[8:10]}:{t[10:12]}", "o": b["openPrice"],
+                     "h": b["highPrice"], "l": b["lowPrice"], "c": b["currentPrice"],
+                     "v": b.get("accumulatedTradingVolume") or 0})
     return bars
 
 
@@ -141,7 +142,8 @@ class KIS:
                 break
             for x in rows:
                 h = x["stck_cntg_hour"]
-                bars[h] = {"t": f"{h[:2]}:{h[2:4]}", "o": _f(x["stck_oprc"]), "h": _f(x["stck_hgpr"]),
+                d = x.get("stck_bsop_date", "")
+                bars[h] = {"d": f"{d[:4]}-{d[4:6]}-{d[6:8]}", "t": f"{h[:2]}:{h[2:4]}", "o": _f(x["stck_oprc"]), "h": _f(x["stck_hgpr"]),
                            "l": _f(x["stck_lwpr"]), "c": _f(x["stck_prpr"]), "v": _f(x["cntg_vol"]) or 0}
             first = min(x["stck_cntg_hour"] for x in rows)
             if first <= "090000":
@@ -200,13 +202,15 @@ def index_quotes():
     return naver_quotes(["KOSPI", "KOSDAQ"], kind="index")
 
 
-def minutes(code, day):
-    """day의 1분봉. 오늘이고 한투 키가 있으면 한투, 아니면 네이버."""
+def minutes(code, day, start=None):
+    """start~day의 1분봉. 오늘 몫은 한투 키가 있으면 한투, 나머지는 네이버."""
+    bars = naver_minutes(code, day, start=start)
     if _kis and day == datetime.now().strftime("%Y%m%d"):
         try:
-            bars = _kis.minutes(code)
-            if bars:
-                return bars, "kis"
+            today = _kis.minutes(code)
+            if today:
+                d = today[0]["d"]
+                return [b for b in bars if b["d"] != d] + today, "kis"
         except Exception:
             pass
-    return naver_minutes(code, day), "naver"
+    return bars, "naver"

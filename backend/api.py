@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 
-from . import collect, engine as E, pipeline, realtime
+from . import collect, engine as E, news, pipeline, realtime
 from .community import hub, router as community_router
 from .db import engine as db
 from .env import load_env
@@ -318,7 +318,7 @@ def _ohlc(code):
     if code in S.ohlc:
         return S.ohlc[code].set_index("date")
     try:
-        g = fdr.DataReader(code, (pd.Timestamp.today() - pd.Timedelta(days=550)).strftime("%Y-%m-%d"))
+        g = fdr.DataReader(code, (pd.Timestamp.today() - pd.Timedelta(days=3650)).strftime("%Y-%m-%d"))
     except Exception:
         return None
     if g.empty:
@@ -363,7 +363,7 @@ def stock(code: str):
     if g is None:
         raise HTTPException(404, "종목을 찾을 수 없습니다")
     ma = {n: g["close"].rolling(n).mean() for n in (5, 20, 60, 120)}
-    tail = g.iloc[-250:]
+    tail = g.iloc[-2500:]  # 약 10년. 화면에서 휠로 확대·축소한다
     info = live_listing().set_index("code")
     meta = info.loc[code] if code in info.index else None
     val = lambda k: (float(meta[k]) if meta is not None and k in meta.index and pd.notna(meta[k]) else None)
@@ -379,7 +379,7 @@ def stock(code: str):
         "marcap": r(val("marcap") / 1e8, 0) if val("marcap") else None,
         "dates": [d.strftime("%Y-%m-%d") for d in tail.index],
         "ohlc": {k: [r(x, 0) for x in tail[k]] for k in ("open", "high", "low", "close", "volume")},
-        "ma": {str(n): [r(x, 0) for x in ma[n].iloc[-250:]] for n in ma},
+        "ma": {str(n): [r(x, 0) for x in ma[n].iloc[-2500:]] for n in ma},
         "high52": r(g["close"].iloc[-252:].max(), 0), "low52": r(g["close"].iloc[-252:].min(), 0),
         "signal": None, "attract": None, "fund": None,
     }
@@ -471,16 +471,57 @@ def live_market():
 
 
 @app.get("/api/stock/{code}/intraday")
-def intraday(code: str):
-    """가장 최근 거래일의 1분봉. 장 시작 전이면 전 거래일."""
+def intraday(code: str, days: int = 5):
+    """최근 days거래일(대략)의 1분봉. 장 시작 전이면 전 거래일까지."""
+    days = max(1, min(days, 10))
     try:
         q = realtime.naver_quotes([code]).get(code)
         day = (q or {}).get("traded_at", "")[:10].replace("-", "") or time.strftime("%Y%m%d")
-        bars, src = realtime.minutes(code, day)
+        start = (pd.Timestamp(day) - pd.Timedelta(days=days * 7 // 5 + 2)).strftime("%Y%m%d")
+        bars, src = realtime.minutes(code, day, start=start)
     except Exception as e:
         raise HTTPException(503, f"분 단위 시세를 불러오지 못했어요 ({e})")
     return {"date": f"{day[:4]}-{day[4:6]}-{day[6:]}", "bars": bars, "quote": q,
             "source": "한국투자증권" if src == "kis" else "네이버 금융"}
+
+
+# ---------------------------------------------------------------- 뉴스 · 공시
+
+@app.get("/api/news/rank")
+def news_rank(size: int = 20):
+    """많이 본 뉴스 순위 + 제목에 나온 종목의 오늘 등락률."""
+    try:
+        return {"items": news.rank_news(live_listing(), min(size, 30)), "updated": time.strftime("%H:%M")}
+    except Exception as e:
+        raise HTTPException(503, f"뉴스를 불러오지 못했어요 ({e})")
+
+
+def _name_of(code):
+    lst = live_listing()
+    hit = lst.loc[lst["code"] == code, "name"]
+    return hit.iloc[0] if len(hit) else code
+
+
+@app.get("/api/news/{code}")
+def stock_news(code: str, scope: str = "stock"):
+    """scope=stock: 이 종목 뉴스 / group: 같은 그룹 계열사 뉴스 묶음"""
+    name = _name_of(code)
+    try:
+        if scope == "group":
+            g = news.group_news(code, name, live_listing())
+            if g:
+                return {"name": name, **g}
+        return {"name": name, "group": news.group_of(name), "items": news.stock_news(code)}
+    except Exception as e:
+        raise HTTPException(503, f"뉴스를 불러오지 못했어요 ({e})")
+
+
+@app.get("/api/disclosure/{code}")
+def disclosure(code: str):
+    try:
+        return {"items": news.disclosures(code)}
+    except Exception as e:
+        raise HTTPException(503, f"공시를 불러오지 못했어요 ({e})")
 
 
 @app.get("/api/live/source")

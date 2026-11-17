@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
-import { AnalogChart, CandleChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGauge } from './charts.jsx'
+import { AnalogChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGauge } from './charts.jsx'
+import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
 import { AccountButton, AuthProvider, SourceBadge, useAuth } from './auth.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
@@ -84,7 +85,7 @@ export default function App() {
       <IndexStrip key={`s${reload}`} onHome={() => setTab('dash')} />
 
       <main key={reload}>
-        {tab === 'dash' && <Dashboard />}
+        {tab === 'dash' && <Dashboard onStock={(c) => { setCode(c); setTab('stocks') }} />}
         {tab === 'stocks' && <Stocks code={code} setCode={setCode} />}
         {tab === 'backtest' && <Backtest />}
       </main>
@@ -168,7 +169,7 @@ const signed = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`
 
 /* ------------------------------------------------------------ 오늘의 시장 */
 
-function Dashboard() {
+function Dashboard({ onStock }) {
   const ov = useApi('/api/overview')
   const live = useLiveMarket(10000)
   const [days, setDays] = useState(250)
@@ -210,10 +211,7 @@ function Dashboard() {
               </div>
             </section>
 
-            <section className="card">
-              <h2>오늘의 한 줄 요약</h2>
-              <ul className="brief">{d.briefing.map((l) => <li key={l}>{l}</li>)}</ul>
-            </section>
+            <TopNews briefing={d.briefing} onStock={onStock} />
 
             <MarketCard d={d} />
 
@@ -301,6 +299,50 @@ const won = (eok) => {
   return a >= 10000 ? `${(a / 10000).toFixed(1)}조원` : `${num(a)}억원`
 }
 const WHO = { foreign: '외국인', inst: '기관', indiv: '개인' }
+
+/** 많이 본 뉴스 순위 (네이버 증권 조회수 순) + 오늘의 한 줄 요약 */
+function TopNews({ briefing, onStock }) {
+  const [view, setView] = useState('rank')
+  const news = usePolling('/api/news/rank?size=15', 120000)
+  return (
+    <section className="card top-news">
+      <h2>
+        {view === 'rank' ? '지금 많이 본 뉴스' : '오늘의 한 줄 요약'}
+        {view === 'rank' && news.data && <small>{news.data.updated} 기준 · 조회수 순</small>}
+        <span className="seg">
+          <button className={view === 'rank' ? 'on' : ''} onClick={() => setView('rank')}>많이 본 뉴스</button>
+          <button className={view === 'brief' ? 'on' : ''} onClick={() => setView('brief')}>한 줄 요약</button>
+        </span>
+      </h2>
+      {view === 'brief'
+        ? <ul className="brief">{briefing.map((l) => <li key={l}>{l}</li>)}</ul>
+        : (
+          <Loading state={news}>
+            {(d) => (
+              <ol className="rank-news scroll">
+                {d.items.map((it) => (
+                  <li key={it.url}>
+                    <span className={`rk ${it.rank <= 3 ? 'top' : ''}`}>{it.rank}</span>
+                    <div>
+                      <a href={it.url} target="_blank" rel="noopener noreferrer">{it.title}</a>
+                      <div className="news-meta">
+                        {it.related.map((r) => (
+                          <button key={r.code} className="co-chip" onClick={() => onStock(r.code)} title="종목 화면으로">
+                            {r.name} <em className={tone(r.change_pct)}>{pct(r.change_pct, 1)}</em>
+                          </button>
+                        ))}
+                        <span>{it.office}</span><time>{ago(it.time)}</time>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Loading>
+        )}
+    </section>
+  )
+}
 
 function Extras({ d }) {
   if (!d.flows && !d.valuation && !d.sectors && !d.shorting) return null
@@ -687,12 +729,52 @@ function Change({ change, pctv }) {
   )
 }
 
+const SIDE_TABS = [['list', '종목 찾기'], ['chat', '실시간 채팅'], ['news', '뉴스·공시']]
+
 function Stocks({ code, setCode }) {
+  const auth = useAuth()
+  const [side, setSide] = useState('list') // 오른쪽 패널: 종목 찾기 · 실시간 채팅 · 뉴스·공시
+  const [open, setOpen] = useState(false) // 휴대폰: 상세 화면 열림 여부
+  // 시세와 채팅은 한 연결로 받아 왼쪽 차트와 오른쪽 채팅이 같이 쓴다
+  const live = useLiveStock(code, auth.user?.username ?? '')
+  const [name, setName] = useState('')
+
+  const pick = (c) => { setCode(c); setOpen(true) }
+  const showSide = (t) => { setSide(t); setOpen(false) }
+
+  return (
+    <div className="stocks">
+      <section className={`card detail-pane ${open ? 'open' : ''}`}>
+        {code
+          ? <StockDetail key={code} code={code} live={live} onName={setName} onBack={() => setOpen(false)} onSide={showSide} side={side} />
+          : <div className="state">목록에서 종목을 골라 주세요</div>}
+      </section>
+
+      <section className="card list-pane">
+        <nav className="side-tabs">
+          {SIDE_TABS.map(([v, l]) => (
+            <button key={v} className={side === v ? 'on' : ''} onClick={() => setSide(v)}>
+              {l}{v === 'chat' && live.info.viewers > 0 && <small> {live.info.viewers}</small>}
+            </button>
+          ))}
+        </nav>
+        {side === 'list' && <StockList code={code} setCode={setCode} pick={pick} />}
+        {side === 'chat' && (code
+          ? <ChatPanel code={code} name={name} live={live} price={live.quote?.price} />
+          : <div className="state">종목을 먼저 골라 주세요</div>)}
+        {side === 'news' && (code
+          ? <NewsPanel key={code} code={code} name={name} onPick={(c) => { setCode(c) }} />
+          : <div className="state">종목을 먼저 골라 주세요</div>)}
+      </section>
+    </div>
+  )
+}
+
+function StockList({ code, setCode, pick }) {
   const [market, setMarket] = useState('ALL')
   const [sort, setSort] = useState('score')
   const [q, setQ] = useState('')
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false) // 휴대폰: 상세 화면 열림 여부
   useEffect(() => {
     const t = setTimeout(() => setQuery(q.trim()), 250)
     return () => clearTimeout(t)
@@ -704,7 +786,6 @@ function Stocks({ code, setCode }) {
     if (!code && rows?.length) setCode(rows[0].code)
   }, [code, rows, setCode])
 
-  const pick = (c) => { setCode(c); setOpen(true) }
   const third = {
     score: ['투자매력도', (r) => (r.grade ? <><Grade g={r.grade} /> <small>{r.score}점</small></> : '–')],
     amount: ['거래대금', (r) => eokFmt(r.amount)],
@@ -715,64 +796,53 @@ function Stocks({ code, setCode }) {
   }[effSort]
 
   return (
-    <div className="stocks">
-      <section className={`card detail-pane ${open ? 'open' : ''}`}>
-        {code
-          ? <StockDetail key={code} code={code} onBack={() => setOpen(false)} />
-          : <div className="state">목록에서 종목을 골라 주세요</div>}
-      </section>
-
-      <section className="card list-pane">
-        <input className="search" placeholder="종목 이름이나 코드로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="seg full">
-          {[['ALL', '전체'], ['KOSPI', '코스피'], ['KOSDAQ', '코스닥']].map(([v, l]) => (
-            <button key={v} className={market === v ? 'on' : ''} onClick={() => setMarket(v)}>{l}</button>
-          ))}
-        </div>
-        <div className="chips">
-          {SORTS.map(([v, l]) => (
-            <button key={v} className={sort === v ? 'on' : ''} onClick={() => setSort(v)}>{l}</button>
-          ))}
-        </div>
-        {effSort === 'score' && list.data && (
-          <small className="muted">시가총액 상위 {list.data.universe}종목 중 순위</small>
+    <>
+      <input className="search" placeholder="종목 이름이나 코드로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="seg full">
+        {[['ALL', '전체'], ['KOSPI', '코스피'], ['KOSDAQ', '코스닥']].map(([v, l]) => (
+          <button key={v} className={market === v ? 'on' : ''} onClick={() => setMarket(v)}>{l}</button>
+        ))}
+      </div>
+      <div className="chips">
+        {SORTS.map(([v, l]) => (
+          <button key={v} className={sort === v ? 'on' : ''} onClick={() => setSort(v)}>{l}</button>
+        ))}
+      </div>
+      {effSort === 'score' && list.data && (
+        <small className="muted">시가총액 상위 {list.data.universe}종목 중 순위</small>
+      )}
+      <Loading state={list}>
+        {(d) => (
+          <div className="scroll list-scroll">
+            <table className="tbl list">
+              <thead>
+                <tr><th>#</th><th>종목명</th><th>현재가</th><th>전일대비</th><th>{third[0]}</th></tr>
+              </thead>
+              <tbody>
+                {d.rows.map((r, i) => (
+                  <tr key={r.code} className={r.code === code ? 'sel' : ''} onClick={() => pick(r.code)}>
+                    <td className="muted">{i + 1}</td>
+                    <td><b>{r.name}</b><small className="mtag">{r.market === 'KOSPI' ? '코스피' : '코스닥'}</small></td>
+                    <td>{num(r.close)}</td>
+                    <td><Change change={r.change} pctv={r.change_pct} /></td>
+                    <td>{third[1](r)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!d.rows.length && <div className="state">찾는 종목이 없어요.</div>}
+          </div>
         )}
-        <Loading state={list}>
-          {(d) => (
-            <div className="scroll list-scroll">
-              <table className="tbl list">
-                <thead>
-                  <tr><th>#</th><th>종목명</th><th>현재가</th><th>전일대비</th><th>{third[0]}</th></tr>
-                </thead>
-                <tbody>
-                  {d.rows.map((r, i) => (
-                    <tr key={r.code} className={r.code === code ? 'sel' : ''} onClick={() => pick(r.code)}>
-                      <td className="muted">{i + 1}</td>
-                      <td><b>{r.name}</b><small className="mtag">{r.market === 'KOSPI' ? '코스피' : '코스닥'}</small></td>
-                      <td>{num(r.close)}</td>
-                      <td><Change change={r.change} pctv={r.change_pct} /></td>
-                      <td>{third[1](r)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!d.rows.length && <div className="state">찾는 종목이 없어요.</div>}
-            </div>
-          )}
-        </Loading>
-      </section>
-    </div>
+      </Loading>
+    </>
   )
 }
 
-const PERIODS = [['sec', '1초'], ['min', '1분'], [60, '3개월'], [120, '6개월'], [250, '1년']]
-
-function StockDetail({ code, onBack }) {
+function StockDetail({ code, live, onBack, onName, onSide, side }) {
   const s = useApi(`/api/stock/${code}`)
-  const auth = useAuth()
-  const live = useLiveStock(code, auth.user?.username ?? '')
   const [tab, setTab] = useState('chart')
-  const [period, setPeriod] = useState('min')
+  const name = s.data?.name
+  useEffect(() => { if (name) onName(name) }, [name, onName])
   return (
     <Loading state={s}>
       {(d) => {
@@ -793,12 +863,18 @@ function StockDetail({ code, onBack }) {
                 </div>
                 <LiveTag q={q} connected={live.info.connected} />
               </div>
-              {d.attract && (
-                <button className="sd-grade" onClick={() => setTab('attract')}>
-                  <small>투자매력도</small>
-                  <Grade g={d.attract.grade} size="lg" />
-                </button>
-              )}
+              <div className="sd-side">
+                {d.attract && (
+                  <button className="sd-grade" onClick={() => setTab('attract')}>
+                    <small>투자매력도</small>
+                    <Grade g={d.attract.grade} size="lg" />
+                  </button>
+                )}
+                <div className="sd-quick">
+                  <button className={side === 'chat' ? 'on' : ''} onClick={() => onSide('chat')}>💬 채팅</button>
+                  <button className={side === 'news' ? 'on' : ''} onClick={() => onSide('news')}>📰 뉴스</button>
+                </div>
+              </div>
             </div>
 
             <dl className="sd-stats">
@@ -816,30 +892,7 @@ function StockDetail({ code, onBack }) {
               ))}
             </nav>
 
-            {tab === 'chart' && (
-              <>
-                <div className="chart-bar">
-                  <div className="legend">
-                    {period === 'sec'
-                      ? <span>1초마다 받은 가격으로 그려요</span>
-                      : <>
-                        <span>이동평균선</span>
-                        {[['5', 'var(--greed-1)'], ['20', 'var(--up)'], ['60', 'var(--fear-1)'], ['120', '#8b5cf6']].map(([k, col]) => (
-                          <span key={k} style={{ color: col }}>{k}</span>
-                        ))}
-                      </>}
-                  </div>
-                  <span className="seg">
-                    {PERIODS.map(([v, l]) => (
-                      <button key={v} className={period === v ? 'on' : ''} onClick={() => setPeriod(v)}>{l}</button>
-                    ))}
-                  </span>
-                </div>
-                {period === 'sec' && <SecondChart ticks={live.ticks} />}
-                {period === 'min' && <MinuteChart code={code} quote={q} />}
-                {typeof period === 'number' && <CandleChart dates={d.dates} ohlc={d.ohlc} ma={d.ma} days={period} />}
-              </>
-            )}
+            {tab === 'chart' && <StockChart code={code} d={d} live={live} />}
             {tab === 'attract' && <AttractPanel a={d.attract} reasons={d.signal?.reasons} />}
             {tab === 'info' && (
               <dl className="facts info">
@@ -853,8 +906,6 @@ function StockDetail({ code, onBack }) {
                 <dt>ROE (자기자본 대비 이익)</dt><dd>{d.fund?.roe != null ? `${d.fund.roe.toFixed(1)}%` : '–'}</dd>
               </dl>
             )}
-
-            <ChatPanel code={code} name={d.name} live={live} price={price} />
           </>
         )
       }}
@@ -874,31 +925,94 @@ function LiveTag({ q, connected }) {
   )
 }
 
-const rolling = (arr, n) => arr.map((_, i) => (i + 1 < n ? null : Math.round(arr.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n)))
+/* ------------------------------------------------------------ 차트 (1초 · 분봉 · 일주월) */
 
-function toChart(bars) {
-  const c = bars.map((b) => b.c)
-  return {
-    dates: bars.map((b) => b.t),
-    ohlc: { open: bars.map((b) => b.o), high: bars.map((b) => b.h), low: bars.map((b) => b.l), close: c, volume: bars.map((b) => b.v) },
-    ma: Object.fromEntries([5, 20, 60, 120].map((n) => [n, rolling(c, n)])),
+const MINUTE_STEPS = [1, 3, 5, 10, 15, 30, 60]
+const INITIAL = { sec: 300, min: 150, day: 120, week: 104, month: 120 }
+
+function StockChart({ code, d, live }) {
+  const [unit, setUnit] = useState('min') // sec · min · day · week · month
+  const [mstep, setMstep] = useState(1)
+  const q = live.quote
+  const today = q?.traded_at?.slice(0, 10)
+
+  // 일봉 + 오늘 실시간 값
+  const daily = useMemo(() => {
+    const bars = d.dates.map((t, i) => ({ t, o: d.ohlc.open[i], h: d.ohlc.high[i], l: d.ohlc.low[i], c: d.ohlc.close[i], v: d.ohlc.volume[i] }))
+      .filter((b) => b.c > 0)
+    if (q?.price && today && q.open) {
+      const lb = bars[bars.length - 1]
+      const nb = { t: today, o: q.open, h: q.high, l: q.low, c: q.price, v: q.volume ?? 0 }
+      if (lb?.t === today) bars[bars.length - 1] = nb
+      else if (!lb || today > lb.t) bars.push(nb)
+    }
+    return bars
+  }, [d, q, today])
+
+  const minutes = useMinuteBars(code, q, unit === 'min')
+
+  let bars = null, note = null
+  if (unit === 'sec') {
+    const date = today ?? ''
+    bars = live.ticks.map((t, i) => {
+      const prev = i ? live.ticks[i - 1] : t
+      return {
+        t: `${date} ${t.ts}`, o: prev.price, c: t.price, h: Math.max(prev.price, t.price), l: Math.min(prev.price, t.price),
+        v: i && t.volume != null && prev.volume != null ? Math.max(0, t.volume - prev.volume) : 0,
+      }
+    })
+    note = '이 화면을 연 뒤부터 1초마다 받은 가격이에요. 공급원이 가격을 바꾸지 않은 초는 평평하게 보여요.'
+  } else if (unit === 'min') {
+    if (minutes.error) return <div className="state err">분 단위 시세를 불러오지 못했어요.</div>
+    bars = minutes.bars ? groupMinutes(minutes.bars, mstep) : null
+    note = minutes.source && `최근 5거래일 ${mstep}분봉 · ${minutes.source}`
+  } else {
+    bars = unit === 'day' ? daily : groupDays(daily, unit)
+    note = `${unit === 'day' ? '일봉' : unit === 'week' ? '주봉' : '월봉'} · 최근 약 10년`
   }
+
+  return (
+    <>
+      <div className="chart-bar">
+        <div className="legend">
+          {unit === 'sec'
+            ? <span>1초 차트</span>
+            : <><span>이동평균선</span>{MA_LINES.map(([k, col]) => <span key={k} style={{ color: col }}>{k}</span>)}</>}
+        </div>
+        <span className="seg">
+          <button className={unit === 'sec' ? 'on' : ''} onClick={() => setUnit('sec')}>1초</button>
+          <select className={`seg-select ${unit === 'min' ? 'on' : ''}`} value={unit === 'min' ? mstep : ''}
+            onChange={(e) => { setMstep(+e.target.value); setUnit('min') }} aria-label="분봉 간격">
+            {unit !== 'min' && <option value="">분봉</option>}
+            {MINUTE_STEPS.map((m) => <option key={m} value={m}>{m === 60 ? '1시간' : `${m}분`}</option>)}
+          </select>
+          {[['day', '일'], ['week', '주'], ['month', '월']].map(([v, l]) => (
+            <button key={v} className={unit === v ? 'on' : ''} onClick={() => setUnit(v)}>{l}</button>
+          ))}
+        </span>
+      </div>
+      {unit === 'sec' && live.ticks.length < 2
+        ? <div className="state">1초 시세를 모으는 중이에요… ({live.ticks.length}초)</div>
+        : !bars ? <div className="state">불러오는 중…</div>
+          : <ProChart key={`${unit}${mstep}`} bars={bars} initial={INITIAL[unit]} showMa={unit !== 'sec'} />}
+      {note && <p className="note">{note}</p>}
+    </>
+  )
 }
 
-/** 오늘 1분봉. 처음엔 서버에서 받고, 이후엔 1초 시세로 마지막 봉을 고쳐 나간다. */
-function MinuteChart({ code, quote }) {
-  const res = useApi(`/api/stock/${code}/intraday`)
+/** 최근 5거래일 1분봉. 처음엔 서버에서 받고, 이후엔 1초 시세로 마지막 봉을 고치거나 새 봉을 붙인다. */
+function useMinuteBars(code, quote, active) {
+  const res = useApi(active ? `/api/stock/${code}/intraday?days=5` : null)
   const [bars, setBars] = useState(null)
   const lastVol = useRef(null)
-
-  // 새 시세가 오면 같은 분이면 마지막 봉을 고치고, 분이 바뀌면 새 봉을 붙인다.
   useEffect(() => {
-    if (!quote?.price || !quote.ts || quote.ts < '09:00:00' || quote.ts > '15:30:59') return
-    const t = quote.ts.slice(0, 5), p = quote.price
+    const day = quote?.traded_at?.slice(0, 10)
+    if (!quote?.price || !quote.ts || !day || quote.ts < '09:00:00' || quote.ts > '15:30:59') return
+    const t = `${day} ${quote.ts.slice(0, 5)}`, p = quote.price
     const dv = lastVol.current != null && quote.volume != null ? Math.max(0, quote.volume - lastVol.current) : 0
     lastVol.current = quote.volume
     setBars((prev) => {
-      const bs = prev ?? res.data?.bars
+      const bs = prev ?? res.data?.bars?.map((b) => ({ ...b, t: `${b.d} ${b.t}` }))
       if (!bs) return prev
       const last = bs[bs.length - 1]
       if (last && last.t === t) return [...bs.slice(0, -1), { ...last, c: p, h: Math.max(last.h, p), l: Math.min(last.l, p), v: last.v + dv }]
@@ -906,36 +1020,78 @@ function MinuteChart({ code, quote }) {
       return bs
     })
   }, [quote, res.data])
-
-  if (res.error) return <div className="state err">분 단위 시세를 불러오지 못했어요.</div>
-  const shown = bars ?? res.data?.bars
-  if (!shown) return <div className="state">불러오는 중…</div>
-  if (!shown.length) return <div className="state">오늘은 아직 거래가 없어요.</div>
-  const c = toChart(shown)
-  return (
-    <>
-      <CandleChart {...c} days={shown.length} axis="minute" />
-      <p className="note">{res.data.date} 1분봉 · {res.data.source}</p>
-    </>
-  )
+  const base = useMemo(() => res.data?.bars?.map((b) => ({ ...b, t: `${b.d} ${b.t}` })), [res.data])
+  return { bars: bars ?? base ?? null, error: res.error, source: res.data?.source }
 }
 
-/** 화면을 연 뒤부터 1초마다 쌓은 가격 (최근 10분) */
-function SecondChart({ ticks }) {
-  if (ticks.length < 2) return <div className="state">1초 시세를 모으는 중이에요… ({ticks.length}초)</div>
-  const bars = ticks.map((t, i) => {
-    const prev = i ? ticks[i - 1] : t
-    const o = prev.price
-    return {
-      t: t.ts, o, c: t.price, h: Math.max(o, t.price), l: Math.min(o, t.price),
-      v: i && t.volume != null && prev.volume != null ? Math.max(0, t.volume - prev.volume) : 0,
-    }
-  })
+/* ------------------------------------------------------------ 뉴스 · 공시 */
+
+const ago = (t) => {
+  if (!t) return ''
+  const m = Math.round((Date.now() - new Date(t.replace(' ', 'T') + ':00').getTime()) / 60000)
+  if (m < 1) return '방금'
+  if (m < 60) return `${m}분 전`
+  if (m < 60 * 24) return `${Math.floor(m / 60)}시간 전`
+  return t.slice(5, 10).replace('-', '.')
+}
+const isFresh = (t) => t && Date.now() - new Date(t.replace(' ', 'T') + ':00').getTime() < 30 * 60000
+
+/** 1분마다 다시 받는 주소 */
+function usePolling(path, ms = 60000) {
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), ms)
+    return () => clearInterval(t)
+  }, [ms])
+  return useApi(path, [tick])
+}
+
+function NewsPanel({ code, name, onPick }) {
+  const [scope, setScope] = useState('stock') // stock · group · disc
+  const news = usePolling(scope === 'disc' ? `/api/disclosure/${code}` : `/api/news/${code}?scope=${scope === 'group' ? 'group' : 'stock'}`)
+  const group = news.data?.group
   return (
-    <>
-      <CandleChart {...toChart(bars)} ma={{}} days={bars.length} axis="second" />
-      <p className="note">이 화면을 연 뒤부터 쌓은 {ticks.length}초 분량이에요. 시세 공급원이 가격을 바꾸지 않은 초는 평평하게 보여요.</p>
-    </>
+    <div className="news-pane">
+      <div className="seg full">
+        <button className={scope === 'stock' ? 'on' : ''} onClick={() => setScope('stock')}>{name || '이 종목'}</button>
+        <button className={scope === 'group' ? 'on' : ''} onClick={() => setScope('group')}>그룹 계열사</button>
+        <button className={scope === 'disc' ? 'on' : ''} onClick={() => setScope('disc')}>공시</button>
+      </div>
+      {scope === 'group' && news.data && !news.data.companies && (
+        <p className="note">{name}은(는) 묶어 볼 그룹 정보가 없어요. 이 종목 뉴스만 보여 드려요.</p>
+      )}
+      {scope === 'group' && news.data?.companies && (
+        <div className="chips affil">
+          <small className="muted">{group} 그룹 {news.data.companies.length}개사</small>
+          {news.data.companies.map((c) => (
+            <button key={c.code} className={c.code === code ? 'on' : ''} onClick={() => onPick(c.code)}>{c.name}</button>
+          ))}
+        </div>
+      )}
+      <Loading state={news}>
+        {(d) => (
+          <ul className="news-list scroll">
+            {d.items.map((it) => (
+              <li key={it.id} className={isFresh(it.time) ? 'fresh' : ''}>
+                <a href={it.url} target="_blank" rel="noopener noreferrer">
+                  {isFresh(it.time) && <span className="new-tag">NEW</span>}
+                  <b>{it.title}</b>
+                </a>
+                <div className="news-meta">
+                  {it.companies?.map((c) => (
+                    <button key={c.code} className="co-chip" onClick={() => onPick(c.code)}>{c.name}</button>
+                  ))}
+                  <span>{it.office ?? it.author}</span>
+                  <time title={it.time}>{ago(it.time)}</time>
+                </div>
+              </li>
+            ))}
+            {!d.items.length && <div className="state">아직 소식이 없어요.</div>}
+          </ul>
+        )}
+      </Loading>
+      <p className="note">1분마다 새로 불러와요. 30분 안에 올라온 소식에는 NEW가 붙어요. 출처: 네이버 금융</p>
+    </div>
   )
 }
 

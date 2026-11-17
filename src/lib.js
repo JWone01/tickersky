@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 export function useApi(path, deps = []) {
   const [state, setState] = useState({ data: null, error: null, loading: true })
   useEffect(() => {
+    if (!path) return
     let alive = true
     setState((s) => ({ ...s, loading: true }))
     fetch(path)
@@ -120,8 +121,14 @@ export function useLiveStock(code, authKey) {
   const [historyKey, setHistoryKey] = useState(0)
   const wsRef = useRef(null)
   const arrivals = useRef([])
+  // 종목이 바뀌면 이전 종목의 시세·채팅을 비운다 (렌더 중 초기화: React 권장 방식)
+  const [prevCode, setPrevCode] = useState(code)
+  if (code !== prevCode) {
+    setPrevCode(code); setQuote(null); setTicks([]); setMessages([])
+  }
 
   useEffect(() => {
+    if (!code) return
     let alive = true
     fetch(`/api/chat/${code}?limit=120`).then((r) => r.json()).then((d) => alive && setMessages(d.messages)).catch(() => {})
     return () => { alive = false }
@@ -140,6 +147,7 @@ export function useLiveStock(code, authKey) {
   }, [])
 
   useEffect(() => {
+    if (!code) return
     let ws, retry, closed = false
     const connect = () => {
       ws = new WebSocket(wsUrl(`/api/ws/stock/${code}`))
