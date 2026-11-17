@@ -17,6 +17,9 @@ __pycache__/
 
 # 생성 데이터 (python -m backend.pipeline 으로 재생성)
 data/*.db
+# 채팅 익명 이름용 비밀키, 한국투자증권 토큰 (절대 커밋하지 않음)
+data/.chat_secret
+data/.kis_token.json
 
 # 참고용 영상·이미지 (커밋하지 않음)
 ref/

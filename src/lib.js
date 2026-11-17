@@ -87,3 +87,78 @@ export function useReady() {
   }, [])
   return ready
 }
+
+// ---------------------------------------------------------------- 실시간
+
+/** 실시간 지수와 장중 분위기 점수. ms마다 다시 받는다. */
+export function useLiveMarket(ms = 5000) {
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    let alive = true
+    const load = () => fetch('/api/live/market').then((r) => (r.ok ? r.json() : null))
+      .then((d) => alive && d && setData(d)).catch(() => {})
+    load()
+    const t = setInterval(load, ms)
+    return () => { alive = false; clearInterval(t) }
+  }, [ms])
+  return data
+}
+
+const wsUrl = (path) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`
+
+/**
+ * 종목 하나의 실시간 연결: 1초 시세 + 주주 채팅.
+ * authKey가 바뀌면(로그인·로그아웃) 다시 연결해 쿠키를 새로 보낸다.
+ */
+export function useLiveStock(code, authKey) {
+  const [quote, setQuote] = useState(null)
+  const [ticks, setTicks] = useState([]) // [{ts, price, volume}] 최대 600개(10분)
+  const [messages, setMessages] = useState([])
+  const [info, setInfo] = useState({ viewers: 0, me: null, source: null, connected: false })
+  const [error, setError] = useState(null)
+  const wsRef = useRef(null)
+
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/chat/${code}`).then((r) => r.json()).then((d) => alive && setMessages(d.messages)).catch(() => {})
+    return () => { alive = false }
+  }, [code])
+
+  useEffect(() => {
+    let ws, retry, closed = false
+    const connect = () => {
+      ws = new WebSocket(wsUrl(`/api/ws/stock/${code}`))
+      wsRef.current = ws
+      ws.onopen = () => setInfo((i) => ({ ...i, connected: true }))
+      ws.onclose = () => {
+        setInfo((i) => ({ ...i, connected: false }))
+        if (!closed) retry = setTimeout(connect, 3000)
+      }
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data)
+        if (m.type === 'hello') {
+          setInfo({ viewers: m.viewers, me: m.me, source: m.source, connected: true })
+          if (m.quote) setQuote(m.quote)
+        } else if (m.type === 'viewers') {
+          setInfo((i) => ({ ...i, viewers: m.viewers }))
+        } else if (m.type === 'quote') {
+          setQuote(m)
+          setTicks((t) => (t.length && t[t.length - 1].ts === m.ts ? t : [...t.slice(-599), { ts: m.ts, price: m.price, volume: m.volume }]))
+        } else if (m.type === 'chat') {
+          setMessages((ms) => [...ms.slice(-199), m])
+        } else if (m.type === 'error') {
+          setError(m.text)
+          setTimeout(() => setError(null), 3500)
+        }
+      }
+    }
+    connect()
+    return () => { closed = true; clearTimeout(retry); ws?.close() }
+  }, [code, authKey])
+
+  const send = (text) => {
+    const ws = wsRef.current
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'chat', text }))
+  }
+  return { quote, ticks, messages, info, error, send }
+}

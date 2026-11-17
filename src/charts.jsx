@@ -170,8 +170,15 @@ export function AnalogChart({ items }) {
 
 const MA_COLORS = { 5: 'var(--greed-1)', 20: 'var(--up)', 60: 'var(--fear-1)', 120: '#8b5cf6' }
 
-/** 일봉 캔들 + 이동평균 + 거래량. 상승 빨강, 하락 파랑(국내 관례) */
-export function CandleChart({ dates, ohlc, ma, days = 120 }) {
+// 눈금: 일봉은 달이 바뀔 때, 1분봉은 시가 바뀔 때, 1초봉은 분이 바뀔 때
+const AXES = {
+  day: { key: (d) => d.slice(5, 7), label: (d) => `${+d.slice(5, 7)}월`, every: 1 },
+  minute: { key: (d) => d.slice(0, 2), label: (d) => `${+d.slice(0, 2)}시`, every: 1 },
+  second: { key: (d) => d.slice(0, 5), label: (d) => d.slice(0, 5), every: 2 },
+}
+
+/** 캔들 + 이동평균 + 거래량. 상승 빨강, 하락 파랑(국내 관례). axis: day · minute · second */
+export function CandleChart({ dates, ohlc, ma, days = 120, axis = 'day' }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   const n = Math.min(days, dates.length)
@@ -188,7 +195,9 @@ export function CandleChart({ dates, ohlc, ma, days = 120 }) {
   const vmax = Math.max(...v) || 1
   const vy = (val) => H + GAP + VH - (val / vmax) * VH
   const bw = Math.max(1, step * 0.65)
-  const ticks = d.map((dd, i) => [dd, i]).filter(([dd], i) => i > 0 && dd.slice(5, 7) !== d[i - 1].slice(5, 7))
+  const ax = AXES[axis]
+  const ticks = d.map((dd, i) => [dd, i]).filter(([dd], i) => i > 0 && ax.key(dd) !== ax.key(d[i - 1]))
+    .filter((_, i) => i % ax.every === 0)
   const hiI = h.indexOf(Math.max(...h)), loI = l.indexOf(Math.min(...l.filter((z) => z > 0)))
   const onMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect()
@@ -206,7 +215,7 @@ export function CandleChart({ dates, ohlc, ma, days = 120 }) {
       </div>
       {width > 0 && (
         <svg width={W} height={H + GAP + VH + 18} onMouseMove={onMove} onMouseLeave={() => setHover(null)}
-          role="img" aria-label="일봉 차트">
+          role="img" aria-label={axis === 'day' ? '일봉 차트' : axis === 'minute' ? '1분봉 차트' : '1초 차트'}>
           {[0, 0.25, 0.5, 0.75, 1].map((t) => {
             const val = lo + (hi - lo) * t
             return (
@@ -240,7 +249,7 @@ export function CandleChart({ dates, ohlc, ma, days = 120 }) {
           {hover != null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H + GAP + VH} stroke="var(--muted)" strokeDasharray="3 3" />}
           <text x={L} y={H + GAP - 4} className="axis">거래량</text>
           {ticks.map(([dd, i]) => (
-            <text key={dd} x={x(i)} y={H + GAP + VH + 14} className="axis" textAnchor="middle">{+dd.slice(5, 7)}월</text>
+            <text key={dd} x={x(i)} y={H + GAP + VH + 14} className="axis" textAnchor="middle">{ax.label(dd)}</text>
           ))}
         </svg>
       )}

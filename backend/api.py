@@ -11,12 +11,14 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 
-from . import collect, engine as E, pipeline
+from . import collect, engine as E, pipeline, realtime
+from .community import hub, router as community_router
 from .db import engine as db
 from .env import load_env
 
 load_env()
 app = FastAPI(title="K-Sentiment API")
+app.include_router(community_router)
 SIGNAL_KEYS = [s[0] for s in E.SIGNALS]
 
 
@@ -408,6 +410,82 @@ def picks():
     return {"asof": S.idx.index[-1].strftime("%Y-%m-%d"), "universe": len(s),
             "counts": {k: int(v) for k, v in counts.items()},
             "buys": pack(buys.head(15)), "sells": pack(sells.head(15)), "overheated": pack(hot.head(8))}
+
+
+# ---------------------------------------------------------------- 실시간
+
+_live = {"at": 0.0, "data": None}
+
+
+def _live_market():
+    """장중 잠정 분위기 점수. 마지막 저장일까지의 데이터에 오늘의 실시간 값을 한 줄 붙여 같은 규칙으로 다시 계산한다.
+
+    - 코스피·코스닥 지수: 실시간 (네이버)
+    - 오른·내린 종목 수: KRX 전 종목 시세 중 분석 대상 종목 (60초 캐시)
+    - 거래대금: 장중에는 하루치가 다 쌓이지 않아 '거래 활발함'이 낮게 나오므로, 장 마감 전까지는 전날 값을 쓴다.
+    """
+    q = realtime.index_quotes()
+    ks, kq = q["KOSPI"], q["KOSDAQ"]
+    day = pd.Timestamp(ks["traded_at"][:10])
+    m = S.market.iloc[-420:].copy()
+    listing = live_listing()
+    uni = listing[listing["code"].isin(S.signals.index)]
+    cc = uni["change_code"].value_counts()
+    row = {"kospi_close": ks["price"], "kosdaq_close": kq["price"],
+           "adv": float(cc.get(1, 0)), "dec": float(cc.get(2, 0)), "flat": float(cc.get(3, 0))}
+    if day > m.index[-1]:
+        row.update(kospi_amount=m["kospi_amount"].iloc[-1], kosdaq_amount=m["kosdaq_amount"].iloc[-1])
+        m.loc[day] = row
+    else:
+        for k, v in row.items():
+            m.loc[m.index[-1], k] = v
+    raw, score = E.components(m)
+    last = score.iloc[-1]
+    total = float(last.mean())
+    is_open = ks.get("status") == "OPEN"
+    return {
+        "time": ks["traded_at"][11:19], "date": day.strftime("%Y-%m-%d"), "open": is_open,
+        "provisional": is_open or day > S.idx.index[-1],
+        "score": r(total, 1), "band": E.band_of(total),
+        **{f"change_{k}": r(total - float(S.idx["score"].iloc[-n + (1 if day > S.idx.index[-1] else 0)]), 1)
+           for k, n in (("1d", 2), ("1w", 6), ("1m", 21))},
+        "components": {k: r(last[k], 1) for k in SIGNAL_KEYS},
+        "raw": {k: r(raw[k].iloc[-1], 4) for k in SIGNAL_KEYS},
+        "kospi": {"close": r(ks["price"]), "change": r(ks["change"]), "change_pct": r(ks["change_pct"])},
+        "kosdaq": {"close": r(kq["price"]), "change": r(kq["change"]), "change_pct": r(kq["change_pct"])},
+        "source": "네이버 금융",
+    }
+
+
+@app.get("/api/live/market")
+def live_market():
+    """실시간 지수와 장중 잠정 분위기 점수. 5초 캐시."""
+    if time.time() - _live["at"] > 5 or _live["data"] is None:
+        try:
+            _live["data"] = _live_market()
+        except Exception as e:
+            if _live["data"] is None:
+                raise HTTPException(503, f"실시간 정보를 불러오지 못했어요 ({e})")
+        _live["at"] = time.time()
+    return _live["data"]
+
+
+@app.get("/api/stock/{code}/intraday")
+def intraday(code: str):
+    """가장 최근 거래일의 1분봉. 장 시작 전이면 전 거래일."""
+    try:
+        q = realtime.naver_quotes([code]).get(code)
+        day = (q or {}).get("traded_at", "")[:10].replace("-", "") or time.strftime("%Y%m%d")
+        bars, src = realtime.minutes(code, day)
+    except Exception as e:
+        raise HTTPException(503, f"분 단위 시세를 불러오지 못했어요 ({e})")
+    return {"date": f"{day[:4]}-{day[4:6]}-{day[6:]}", "bars": bars, "quote": q,
+            "source": "한국투자증권" if src == "kis" else "네이버 금융"}
+
+
+@app.get("/api/live/source")
+def live_source():
+    return {"source": realtime.source_name(), "rooms": {c: hub.viewers(c) for c in hub.rooms if hub.viewers(c)}}
 
 
 # ---------------------------------------------------------------- 갱신

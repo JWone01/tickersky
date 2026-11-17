@@ -8,6 +8,6 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5280,
     strictPort: true,
-    proxy: { '/api': 'http://127.0.0.1:5281' },
+    proxy: { '/api': { target: process.env.API_URL ?? 'http://127.0.0.1:5281', ws: true } },
   },
 })

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import { AnalogChart, CandleChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGauge } from './charts.jsx'
-import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useReady } from './lib.js'
+import { AccountButton, AuthProvider, SourceBadge, useAuth } from './auth.jsx'
+import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
 const TABS = [
   { key: 'dash', label: '홈' },
@@ -62,6 +63,7 @@ export default function App() {
   useEffect(() => { location.hash = tab }, [tab])
 
   return (
+    <AuthProvider>
     <div className="app">
       <header className="top">
         <div className="brand">
@@ -77,6 +79,7 @@ export default function App() {
           ))}
         </nav>
         <Refresh onDone={() => setReload((n) => n + 1)} />
+        <AccountButton />
       </header>
       <IndexStrip key={`s${reload}`} onHome={() => setTab('dash')} />
 
@@ -88,15 +91,19 @@ export default function App() {
 
       <footer className="foot">
         시장 상황과 공개된 계산 규칙에 따른 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다.
-        투자 판단과 결과의 책임은 투자자 본인에게 있습니다. 시세 출처: 한국거래소(KRX).
+        투자 판단과 결과의 책임은 투자자 본인에게 있습니다. 주주 채팅의 글은 작성자 개인 의견이며 확인되지 않은 정보일 수 있습니다.
+        시세 출처: 한국거래소(KRX) · 실시간 시세: 네이버 금융 또는 한국투자증권.
       </footer>
     </div>
+    </AuthProvider>
   )
 }
 
 /** 헤더 아래 지수 띠 */
 function IndexStrip({ onHome }) {
-  const { data: d } = useApi('/api/overview')
+  const { data: ov } = useApi('/api/overview')
+  const live = useLiveMarket()
+  const d = live ?? ov
   if (!d) return <div className="strip" />
   const item = (name, m) => (
     <span className="strip-item">
@@ -114,6 +121,11 @@ function IndexStrip({ onHome }) {
         <b>{d.score.toFixed(0)}</b>
         <em className="band sm" style={{ background: bandOf(d.score).color }}>{d.band}</em>
       </button>
+      {live && (
+        <small className={`live strip-live ${live.open ? 'on' : ''}`}>
+          <i />{live.open ? `실시간 ${live.time}` : `${live.date} 장 마감`}
+        </small>
+      )}
     </div>
   )
 }
@@ -158,6 +170,7 @@ const signed = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`
 
 function Dashboard() {
   const ov = useApi('/api/overview')
+  const live = useLiveMarket(10000)
   const [days, setDays] = useState(250)
   const hist = useApi(`/api/history?days=${days}`)
   const an = useApi('/api/analogs')
@@ -165,12 +178,21 @@ function Dashboard() {
 
   return (
     <Loading state={ov}>
-      {(d) => {
+      {(daily) => {
+        // 실시간 점수가 있으면 점수·변화·구성 지표를 실시간 값으로 바꾼다 (요약 문장·과거 비교는 전날 마감 기준)
+        const d = live ? {
+          ...daily, score: live.score, band: live.band,
+          change_1d: live.change_1d, change_1w: live.change_1w, change_1m: live.change_1m,
+          components: daily.components.map((c) => ({ ...c, score: live.components[c.key], raw: live.raw[c.key] })),
+        } : daily
         const up = an.data ? an.data.items.filter((x) => x.fwd20 > 0).length : null
         return (
           <div className="grid">
             <section className="fcard fhero">
-              <span className="fcard-head"><b>지금 시장 분위기</b><small>{d.asof.slice(5).replace('-', '.')}</small></span>
+              <span className="fcard-head">
+                <b>지금 시장 분위기</b>
+                <small>{live ? (live.open ? `실시간 ${live.time.slice(0, 5)}` : `${live.date.slice(5).replace('-', '.')} 마감`) : d.asof.slice(5).replace('-', '.')}</small>
+              </span>
               <span className="fcard-body">
                 <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br brr" />
                 <TickGauge score={d.score} />
@@ -180,6 +202,7 @@ function Dashboard() {
                 <span className="band" style={{ background: bandOf(d.score).color }}>{d.band}</span>
               </div>
               <p className="mood">{MOOD[d.band]}</p>
+              {live?.provisional && <p className="note center">장중 점수는 바뀔 수 있어요. 장이 끝나면 확정돼요.</p>}
               <div className="deltas">
                 {[['어제', d.change_1d], ['1주 전', d.change_1w], ['한 달 전', d.change_1m]].map(([k, v]) => (
                   <div key={k}><small>{k}보다</small><b className={tone(v)}>{signed(v)}</b></div>
@@ -742,82 +765,273 @@ function Stocks({ code, setCode }) {
   )
 }
 
+const PERIODS = [['sec', '1초'], ['min', '1분'], [60, '3개월'], [120, '6개월'], [250, '1년']]
+
 function StockDetail({ code, onBack }) {
   const s = useApi(`/api/stock/${code}`)
+  const auth = useAuth()
+  const live = useLiveStock(code, auth.user?.username ?? '')
   const [tab, setTab] = useState('chart')
-  const [days, setDays] = useState(120)
+  const [period, setPeriod] = useState('min')
   return (
     <Loading state={s}>
-      {(d) => (
-        <>
-          <div className="sd-head">
-            <button className="back" onClick={onBack} aria-label="목록으로">←</button>
-            <div className="sd-title">
-              <h2>{d.name} <small>{d.code}{d.market ? ` · ${d.market === 'KOSPI' ? '코스피' : '코스닥'}` : ''}</small></h2>
-              <div className="sd-price">
-                <strong className={tone(d.change_pct)}>{num(d.close)}원</strong>
-                {d.change_pct != null && (
-                  <span>어제보다 <Change change={d.change} pctv={d.change_pct} /></span>
-                )}
-              </div>
-            </div>
-            {d.attract && (
-              <button className="sd-grade" onClick={() => setTab('attract')}>
-                <small>투자매력도</small>
-                <Grade g={d.attract.grade} size="lg" />
-              </button>
-            )}
-          </div>
-
-          <dl className="sd-stats">
-            <div><dt>시가</dt><dd>{num(d.open)}</dd></div>
-            <div><dt>고가</dt><dd className="up">{num(d.high)}</dd></div>
-            <div><dt>저가</dt><dd className="down">{num(d.low)}</dd></div>
-            <div><dt>거래량</dt><dd>{num(d.volume)}</dd></div>
-            <div><dt>거래대금</dt><dd>{eokFmt(d.amount)}</dd></div>
-            <div><dt>시가총액</dt><dd>{eokFmt(d.marcap)}</dd></div>
-          </dl>
-
-          <nav className="subtabs">
-            {[['chart', '차트'], ['attract', '투자매력도'], ['info', '종목정보']].map(([v, l]) => (
-              <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>
-            ))}
-          </nav>
-
-          {tab === 'chart' && (
-            <>
-              <div className="chart-bar">
-                <div className="legend">
-                  <span>이동평균선</span>
-                  {[['5', 'var(--greed-1)'], ['20', 'var(--up)'], ['60', 'var(--fear-1)'], ['120', '#8b5cf6']].map(([k, col]) => (
-                    <span key={k} style={{ color: col }}>{k}</span>
-                  ))}
+      {(d) => {
+        const q = live.quote
+        const price = q?.price ?? d.close
+        const chg = q ? q.change : d.change
+        const chgPct = q ? q.change_pct : d.change_pct
+        const eok = (v) => (v != null ? Math.round(v / 1e8) : null)
+        return (
+          <>
+            <div className="sd-head">
+              <button className="back" onClick={onBack} aria-label="목록으로">←</button>
+              <div className="sd-title">
+                <h2>{d.name} <small>{d.code}{d.market ? ` · ${d.market === 'KOSPI' ? '코스피' : '코스닥'}` : ''}</small></h2>
+                <div className="sd-price">
+                  <strong key={price} className={`${tone(chgPct)} ${q ? 'flash' : ''}`}>{num(price)}원</strong>
+                  {chgPct != null && <span>어제보다 <Change change={chg} pctv={chgPct} /></span>}
                 </div>
-                <span className="seg">
-                  {[[60, '3개월'], [120, '6개월'], [250, '1년']].map(([v, l]) => (
-                    <button key={v} className={days === v ? 'on' : ''} onClick={() => setDays(v)}>{l}</button>
-                  ))}
-                </span>
+                <LiveTag q={q} connected={live.info.connected} />
               </div>
-              <CandleChart dates={d.dates} ohlc={d.ohlc} ma={d.ma} days={days} />
-            </>
-          )}
-          {tab === 'attract' && <AttractPanel a={d.attract} reasons={d.signal?.reasons} />}
-          {tab === 'info' && (
-            <dl className="facts info">
-              <dt>시장</dt><dd>{d.market === 'KOSPI' ? '코스피' : d.market === 'KOSDAQ' ? '코스닥' : '–'}</dd>
-              <dt>시가총액</dt><dd>{eokFmt(d.marcap)}</dd>
-              <dt>1년 최고가</dt><dd className="up">{num(d.high52)}원</dd>
-              <dt>1년 최저가</dt><dd className="down">{num(d.low52)}원</dd>
-              <dt>이익 대비 주가 (PER)</dt><dd>{d.fund?.per ? `${d.fund.per.toFixed(1)}배` : '–'}</dd>
-              <dt>재산 대비 주가 (PBR)</dt><dd>{d.fund?.pbr ? `${d.fund.pbr.toFixed(2)}배` : '–'}</dd>
-              <dt>배당수익률</dt><dd>{d.fund?.div != null ? `${d.fund.div.toFixed(2)}%` : '–'}</dd>
-              <dt>ROE (자기자본 대비 이익)</dt><dd>{d.fund?.roe != null ? `${d.fund.roe.toFixed(1)}%` : '–'}</dd>
+              {d.attract && (
+                <button className="sd-grade" onClick={() => setTab('attract')}>
+                  <small>투자매력도</small>
+                  <Grade g={d.attract.grade} size="lg" />
+                </button>
+              )}
+            </div>
+
+            <dl className="sd-stats">
+              <div><dt>시가</dt><dd>{num(q?.open ?? d.open)}</dd></div>
+              <div><dt>고가</dt><dd className="up">{num(q?.high ?? d.high)}</dd></div>
+              <div><dt>저가</dt><dd className="down">{num(q?.low ?? d.low)}</dd></div>
+              <div><dt>거래량</dt><dd>{num(q?.volume ?? d.volume)}</dd></div>
+              <div><dt>거래대금</dt><dd>{eokFmt(q?.amount != null ? eok(q.amount) : d.amount)}</dd></div>
+              <div><dt>시가총액</dt><dd>{eokFmt(q?.marcap != null ? eok(q.marcap) : d.marcap)}</dd></div>
             </dl>
-          )}
+
+            <nav className="subtabs">
+              {[['chart', '차트'], ['attract', '투자매력도'], ['info', '종목정보']].map(([v, l]) => (
+                <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>
+              ))}
+            </nav>
+
+            {tab === 'chart' && (
+              <>
+                <div className="chart-bar">
+                  <div className="legend">
+                    {period === 'sec'
+                      ? <span>1초마다 받은 가격으로 그려요</span>
+                      : <>
+                        <span>이동평균선</span>
+                        {[['5', 'var(--greed-1)'], ['20', 'var(--up)'], ['60', 'var(--fear-1)'], ['120', '#8b5cf6']].map(([k, col]) => (
+                          <span key={k} style={{ color: col }}>{k}</span>
+                        ))}
+                      </>}
+                  </div>
+                  <span className="seg">
+                    {PERIODS.map(([v, l]) => (
+                      <button key={v} className={period === v ? 'on' : ''} onClick={() => setPeriod(v)}>{l}</button>
+                    ))}
+                  </span>
+                </div>
+                {period === 'sec' && <SecondChart ticks={live.ticks} />}
+                {period === 'min' && <MinuteChart code={code} quote={q} />}
+                {typeof period === 'number' && <CandleChart dates={d.dates} ohlc={d.ohlc} ma={d.ma} days={period} />}
+              </>
+            )}
+            {tab === 'attract' && <AttractPanel a={d.attract} reasons={d.signal?.reasons} />}
+            {tab === 'info' && (
+              <dl className="facts info">
+                <dt>시장</dt><dd>{d.market === 'KOSPI' ? '코스피' : d.market === 'KOSDAQ' ? '코스닥' : '–'}</dd>
+                <dt>시가총액</dt><dd>{eokFmt(d.marcap)}</dd>
+                <dt>1년 최고가</dt><dd className="up">{num(d.high52)}원</dd>
+                <dt>1년 최저가</dt><dd className="down">{num(d.low52)}원</dd>
+                <dt>이익 대비 주가 (PER)</dt><dd>{d.fund?.per ? `${d.fund.per.toFixed(1)}배` : '–'}</dd>
+                <dt>재산 대비 주가 (PBR)</dt><dd>{d.fund?.pbr ? `${d.fund.pbr.toFixed(2)}배` : '–'}</dd>
+                <dt>배당수익률</dt><dd>{d.fund?.div != null ? `${d.fund.div.toFixed(2)}%` : '–'}</dd>
+                <dt>ROE (자기자본 대비 이익)</dt><dd>{d.fund?.roe != null ? `${d.fund.roe.toFixed(1)}%` : '–'}</dd>
+              </dl>
+            )}
+
+            <ChatPanel code={code} name={d.name} live={live} price={price} />
+          </>
+        )
+      }}
+    </Loading>
+  )
+}
+
+/** "● 실시간 13:32:09" 표시 */
+function LiveTag({ q, connected }) {
+  if (!connected) return <small className="live off">연결 중…</small>
+  if (!q) return <small className="live">실시간 시세를 기다리는 중</small>
+  const open = q.status === 'OPEN' || q.source === 'kis'
+  return (
+    <small className={`live ${open ? 'on' : ''}`}>
+      <i />{open ? '실시간' : '장 마감'} {q.ts} · {q.source === 'kis' ? '한국투자증권' : '네이버 금융'}
+    </small>
+  )
+}
+
+const rolling = (arr, n) => arr.map((_, i) => (i + 1 < n ? null : Math.round(arr.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n)))
+
+function toChart(bars) {
+  const c = bars.map((b) => b.c)
+  return {
+    dates: bars.map((b) => b.t),
+    ohlc: { open: bars.map((b) => b.o), high: bars.map((b) => b.h), low: bars.map((b) => b.l), close: c, volume: bars.map((b) => b.v) },
+    ma: Object.fromEntries([5, 20, 60, 120].map((n) => [n, rolling(c, n)])),
+  }
+}
+
+/** 오늘 1분봉. 처음엔 서버에서 받고, 이후엔 1초 시세로 마지막 봉을 고쳐 나간다. */
+function MinuteChart({ code, quote }) {
+  const res = useApi(`/api/stock/${code}/intraday`)
+  const [bars, setBars] = useState(null)
+  const lastVol = useRef(null)
+
+  // 새 시세가 오면 같은 분이면 마지막 봉을 고치고, 분이 바뀌면 새 봉을 붙인다.
+  useEffect(() => {
+    if (!quote?.price || !quote.ts || quote.ts < '09:00:00' || quote.ts > '15:30:59') return
+    const t = quote.ts.slice(0, 5), p = quote.price
+    const dv = lastVol.current != null && quote.volume != null ? Math.max(0, quote.volume - lastVol.current) : 0
+    lastVol.current = quote.volume
+    setBars((prev) => {
+      const bs = prev ?? res.data?.bars
+      if (!bs) return prev
+      const last = bs[bs.length - 1]
+      if (last && last.t === t) return [...bs.slice(0, -1), { ...last, c: p, h: Math.max(last.h, p), l: Math.min(last.l, p), v: last.v + dv }]
+      if (!last || t > last.t) return [...bs, { t, o: p, h: p, l: p, c: p, v: dv }]
+      return bs
+    })
+  }, [quote, res.data])
+
+  if (res.error) return <div className="state err">분 단위 시세를 불러오지 못했어요.</div>
+  const shown = bars ?? res.data?.bars
+  if (!shown) return <div className="state">불러오는 중…</div>
+  if (!shown.length) return <div className="state">오늘은 아직 거래가 없어요.</div>
+  const c = toChart(shown)
+  return (
+    <>
+      <CandleChart {...c} days={shown.length} axis="minute" />
+      <p className="note">{res.data.date} 1분봉 · {res.data.source}</p>
+    </>
+  )
+}
+
+/** 화면을 연 뒤부터 1초마다 쌓은 가격 (최근 10분) */
+function SecondChart({ ticks }) {
+  if (ticks.length < 2) return <div className="state">1초 시세를 모으는 중이에요… ({ticks.length}초)</div>
+  const bars = ticks.map((t, i) => {
+    const prev = i ? ticks[i - 1] : t
+    const o = prev.price
+    return {
+      t: t.ts, o, c: t.price, h: Math.max(o, t.price), l: Math.min(o, t.price),
+      v: i && t.volume != null && prev.volume != null ? Math.max(0, t.volume - prev.volume) : 0,
+    }
+  })
+  return (
+    <>
+      <CandleChart {...toChart(bars)} ma={{}} days={bars.length} axis="second" />
+      <p className="note">이 화면을 연 뒤부터 쌓은 {ticks.length}초 분량이에요. 시세 공급원이 가격을 바꾸지 않은 초는 평평하게 보여요.</p>
+    </>
+  )
+}
+
+/* ------------------------------------------------------------ 주주 채팅 */
+
+function ChatPanel({ code, name, live, price }) {
+  const auth = useAuth()
+  const h = auth.holdingOf(code)
+  const [text, setText] = useState('')
+  const listRef = useRef(null)
+  const [editing, setEditing] = useState(false)
+
+  useEffect(() => {
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [live.messages.length])
+
+  const submit = (e) => {
+    e.preventDefault()
+    if (!text.trim()) return
+    live.send(text)
+    setText('')
+  }
+  const myRet = h && price ? (price / h.avg_price - 1) * 100 : null
+
+  return (
+    <section className="chat">
+      <div className="chat-head">
+        <h3>{name} 주주 채팅</h3>
+        <small className="muted">익명 · 보유한 분만 글쓰기 · {live.info.viewers}명 보는 중</small>
+      </div>
+      <div className="chat-list" ref={listRef}>
+        {live.messages.length === 0 && <div className="state">아직 대화가 없어요. 첫 글을 남겨 보세요.</div>}
+        {live.messages.map((m) => (
+          <div key={m.id} className={`msg ${m.anon === live.info.me ? 'mine' : ''}`}>
+            <div className="msg-meta">
+              <b className="anon">익명 {m.anon}</b>
+              <span className="qty">{num(m.qty)}주</span>
+              {m.ret_pct != null && <span className={`ret ${tone(m.ret_pct)}`}>{pct(m.ret_pct, 1)}</span>}
+              {m.verified && <span className="vbadge ok">증권사 확인</span>}
+              <time>{m.time}</time>
+            </div>
+            <p>{m.text}</p>
+          </div>
+        ))}
+      </div>
+      {live.error && <p className="form-err chat-err">{live.error}</p>}
+
+      {!auth.user ? (
+        <div className="chat-cta">
+          <span>주주 채팅은 회원만 쓸 수 있어요. 아이디는 채팅에 나오지 않아요.</span>
+          <button className="btn primary" onClick={() => auth.open('login')}>로그인 / 회원가입</button>
+        </div>
+      ) : !h || editing ? (
+        <HoldingForm code={code} h={h} price={price} onDone={() => setEditing(false)} />
+      ) : (
+        <>
+          <div className="chat-me">
+            <span>나: <b>익명 {live.info.me}</b> · {num(h.qty)}주 · 평균 {num(h.avg_price)}원 ·
+              지금 <b className={tone(myRet)}>{pct(myRet, 1)}</b></span>
+            <SourceBadge source={h.source} />
+            {h.source !== 'kis' && <button className="btn link sm" onClick={() => setEditing(true)}>수정</button>}
+          </div>
+          <form className="chat-input" onSubmit={submit}>
+            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200}
+              placeholder="다른 주주와 이야기해 보세요 (링크·연락처는 쓸 수 없어요)" />
+            <button className="btn primary" disabled={!live.info.connected}>보내기</button>
+          </form>
         </>
       )}
-    </Loading>
+    </section>
+  )
+}
+
+function HoldingForm({ code, h, price, onDone }) {
+  const auth = useAuth()
+  const [qty, setQty] = useState(h?.qty ?? '')
+  const [avg, setAvg] = useState(h?.avg_price ?? (price ? Math.round(price) : ''))
+  const [err, setErr] = useState(null)
+  const save = async (e) => {
+    e.preventDefault()
+    try { await auth.saveHolding(code, qty, avg); onDone() } catch (x) { setErr(x.message) }
+  }
+  return (
+    <form className="holding-form" onSubmit={save}>
+      <p className="note">이 종목을 가지고 있으면 수량과 평균 단가를 적어 주세요. 채팅에 수량과 수익률이 익명으로 표시돼요.
+        증권사를 연결하면 <b>증권사 확인</b> 표시가 붙어요.</p>
+      <div className="row">
+        <label>수량<input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} required /></label>
+        <label>평균 단가(원)<input type="number" min="1" value={avg} onChange={(e) => setAvg(e.target.value)} required /></label>
+        <button className="btn primary">등록</button>
+        {h && <button type="button" className="btn link sm" onClick={onDone}>취소</button>}
+        <button type="button" className="btn link sm" onClick={() => auth.open('account')}>증권사 연결</button>
+      </div>
+      {err && <p className="form-err">{err}</p>}
+    </form>
   )
 }
 

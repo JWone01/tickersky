@@ -1,0 +1,170 @@
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { num } from './lib.js'
+
+const AuthCtx = createContext(null)
+
+const call = async (path, method = 'GET', body) => {
+  const r = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok) {
+    const msg = typeof d.detail === 'string' ? d.detail
+      : Array.isArray(d.detail) ? '입력 내용을 다시 확인해 주세요' : '잠시 후 다시 시도해 주세요'
+    throw new Error(msg)
+  }
+  return d
+}
+
+export function AuthProvider({ children }) {
+  const [me, setMe] = useState({ user: null, holdings: [] })
+  const [modal, setModal] = useState(null) // 'login' | 'account' | null
+
+  const reload = useCallback(() => call('/api/me').then((d) => setMe({ user: d.user, holdings: d.holdings ?? [] })).catch(() => {}), [])
+  useEffect(() => { reload() }, [reload])
+
+  const value = {
+    ...me,
+    open: setModal,
+    holdingOf: (code) => me.holdings.find((h) => h.code === code),
+    login: async (mode, username, password) => {
+      await call(`/api/auth/${mode}`, 'POST', { username, password })
+      await reload()
+    },
+    logout: async () => { await call('/api/auth/logout', 'POST'); await reload() },
+    saveHolding: async (code, qty, avg) => {
+      const d = await call(`/api/me/holdings/${code}`, 'PUT', { qty: Number(qty), avg_price: Number(avg) })
+      setMe((m) => ({ ...m, holdings: d.holdings }))
+    },
+    removeHolding: async (code) => {
+      const d = await call(`/api/me/holdings/${code}`, 'DELETE')
+      setMe((m) => ({ ...m, holdings: d.holdings }))
+    },
+    linkKis: async (form) => {
+      const d = await call('/api/me/broker/kis', 'POST', form)
+      setMe((m) => ({ ...m, holdings: d.holdings }))
+      return d.imported
+    },
+  }
+
+  return (
+    <AuthCtx.Provider value={value}>
+      {children}
+      {modal === 'login' && <LoginModal onClose={() => setModal(null)} />}
+      {modal === 'account' && <AccountModal onClose={() => setModal(null)} />}
+    </AuthCtx.Provider>
+  )
+}
+
+export const useAuth = () => useContext(AuthCtx)
+
+/** 헤더 오른쪽 로그인 / 내 계정 버튼 */
+export function AccountButton() {
+  const a = useAuth()
+  return a.user
+    ? <button className="acct" onClick={() => a.open('account')}>{a.user.username} 님</button>
+    : <button className="acct primary" onClick={() => a.open('login')}>로그인</button>
+}
+
+function Modal({ title, onClose, children }) {
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [onClose])
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal card" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head"><h2>{title}</h2><button className="x" onClick={onClose} aria-label="닫기">×</button></div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function LoginModal({ onClose }) {
+  const a = useAuth()
+  const [mode, setMode] = useState('login')
+  const [u, setU] = useState('')
+  const [p, setP] = useState('')
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async (e) => {
+    e.preventDefault()
+    setBusy(true); setErr(null)
+    try { await a.login(mode, u, p); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  return (
+    <Modal title={mode === 'login' ? '로그인' : '회원가입'} onClose={onClose}>
+      <form className="form" onSubmit={submit}>
+        <label>아이디<input value={u} onChange={(e) => setU(e.target.value)} autoComplete="username" required minLength={3} maxLength={20} /></label>
+        <label>비밀번호<input type="password" value={p} onChange={(e) => setP(e.target.value)}
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8} /></label>
+        {mode === 'signup' && <p className="note">아이디는 채팅에 절대 나오지 않아요. 종목방마다 다른 익명 이름이 붙어요.</p>}
+        {err && <p className="form-err">{err}</p>}
+        <button className="btn primary" disabled={busy}>{busy ? '잠시만요…' : mode === 'login' ? '로그인' : '가입하기'}</button>
+        <button type="button" className="btn link" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr(null) }}>
+          {mode === 'login' ? '처음이세요? 회원가입' : '이미 계정이 있어요'}
+        </button>
+      </form>
+    </Modal>
+  )
+}
+
+function AccountModal({ onClose }) {
+  const a = useAuth()
+  const [kis, setKis] = useState({ app_key: '', app_secret: '', account: '' })
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const link = async (e) => {
+    e.preventDefault()
+    setBusy(true); setMsg(null)
+    try {
+      const n = await a.linkKis(kis)
+      setMsg({ ok: true, text: `보유 종목 ${n}개를 불러왔어요` })
+      setKis({ app_key: '', app_secret: '', account: '' })
+    } catch (x) { setMsg({ ok: false, text: x.message }) } finally { setBusy(false) }
+  }
+  return (
+    <Modal title="내 계정" onClose={onClose}>
+      <h3>내 보유 종목</h3>
+      {a.holdings.length ? (
+        <table className="tbl">
+          <thead><tr><th>종목</th><th>수량</th><th>평균 단가</th><th>확인</th><th /></tr></thead>
+          <tbody>
+            {a.holdings.map((h) => (
+              <tr key={h.code}>
+                <td>{h.code}</td><td>{num(h.qty)}주</td><td>{num(h.avg_price)}원</td>
+                <td><SourceBadge source={h.source} /></td>
+                <td><button className="btn link sm" onClick={() => a.removeHolding(h.code)}>삭제</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p className="note">아직 없어요. 종목 화면의 채팅 아래에서 등록하거나 증권사를 연결하세요.</p>}
+
+      <h3>증권사 연결 <small className="muted">한국투자증권</small></h3>
+      <p className="note">
+        한국투자증권 Open API에서 발급한 앱키로 잔고를 한 번 불러와요. 불러온 종목은 채팅에 <b>증권사 확인</b> 표시가 붙어요.
+        앱키·시크릿·계좌번호는 서버에 저장하지 않고 바로 버려요.
+      </p>
+      <form className="form" onSubmit={link}>
+        <label>앱키<input value={kis.app_key} onChange={(e) => setKis({ ...kis, app_key: e.target.value })} required autoComplete="off" /></label>
+        <label>앱시크릿<input type="password" value={kis.app_secret} onChange={(e) => setKis({ ...kis, app_secret: e.target.value })} required autoComplete="off" /></label>
+        <label>계좌번호<input placeholder="12345678-01" value={kis.account} onChange={(e) => setKis({ ...kis, account: e.target.value })} required autoComplete="off" /></label>
+        {msg && <p className={msg.ok ? 'note' : 'form-err'}>{msg.text}</p>}
+        <button className="btn" disabled={busy}>{busy ? '불러오는 중…' : '잔고 불러오기'}</button>
+      </form>
+
+      <button className="btn link" onClick={async () => { await a.logout(); onClose() }}>로그아웃</button>
+    </Modal>
+  )
+}
+
+export function SourceBadge({ source }) {
+  return source === 'kis'
+    ? <span className="vbadge ok">증권사 확인</span>
+    : <span className="vbadge">직접 입력</span>
+}

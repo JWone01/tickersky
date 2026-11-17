@@ -1,0 +1,365 @@
+"""회원, 보유 종목, 주주 익명 채팅, 실시간 시세 방송.
+
+- 비밀번호는 scrypt로 해시해서 저장한다. 로그인은 httpOnly 쿠키 세션(토큰은 sha256으로만 저장).
+- 채팅 화면에는 아이디를 절대 내보내지 않는다. 종목마다 다른 익명 이름(HMAC)을 쓰므로
+  두 종목방의 글을 이어 붙여 한 사람의 포트폴리오를 알아내기 어렵다.
+- 글은 그 종목을 보유(수량 > 0)한 회원만 쓸 수 있다. 읽기는 누구나.
+"""
+import asyncio
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import time
+from datetime import datetime
+
+from fastapi import APIRouter, Cookie, HTTPException, Response, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
+from sqlalchemy import (BigInteger, Column, Float, ForeignKey, Integer, MetaData, String, Table, Text,
+                        UniqueConstraint, delete, insert, select)
+
+from . import realtime
+from .db import ROOT
+from .db import engine as db
+
+router = APIRouter()
+meta = MetaData()
+
+users = Table(
+    "users", meta,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("username", String(32), unique=True, nullable=False),
+    Column("pw_hash", String(200), nullable=False),
+    Column("created", BigInteger, nullable=False),
+)
+sessions = Table(
+    "sessions", meta,
+    Column("token_hash", String(64), primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("expires", BigInteger, nullable=False),
+)
+holdings = Table(
+    "holdings", meta,
+    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("code", String(12), nullable=False),
+    Column("qty", Integer, nullable=False),
+    Column("avg_price", Float, nullable=False),
+    Column("source", String(16), nullable=False),  # manual · kis
+    Column("updated", BigInteger, nullable=False),
+    UniqueConstraint("user_id", "code"),
+)
+messages = Table(
+    "chat_messages", meta,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("code", String(12), nullable=False, index=True),
+    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),  # 관리용. 화면에는 내보내지 않음
+    Column("anon", String(16), nullable=False),
+    Column("qty", Integer, nullable=False),
+    Column("ret_pct", Float),
+    Column("verified", Integer, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("created", BigInteger, nullable=False),
+)
+meta.create_all(db)
+
+SESSION_DAYS = 30
+COOKIE = "ks_session"
+
+
+def _secret():
+    path = ROOT / "data" / ".chat_secret"
+    if not path.exists():
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(secrets.token_hex(32))
+    return path.read_text().strip().encode()
+
+
+SECRET = _secret()
+
+
+# ---------------------------------------------------------------- 비밀번호 · 세션
+
+def _hash_pw(pw, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1)
+    return f"scrypt${salt.hex()}${h.hex()}"
+
+
+def _check_pw(pw, stored):
+    _, salt, h = stored.split("$")
+    return hmac.compare_digest(_hash_pw(pw, bytes.fromhex(salt)).split("$")[2], h)
+
+
+def _new_session(user_id):
+    token = secrets.token_urlsafe(32)
+    with db.begin() as c:
+        c.execute(insert(sessions).values(token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                                          user_id=user_id, expires=int(time.time()) + SESSION_DAYS * 86400))
+    return token
+
+
+def user_from_token(token):
+    if not token:
+        return None
+    with db.connect() as c:
+        row = c.execute(
+            select(users.c.id, users.c.username)
+            .join(sessions, sessions.c.user_id == users.c.id)
+            .where(sessions.c.token_hash == hashlib.sha256(token.encode()).hexdigest(),
+                   sessions.c.expires > int(time.time()))).first()
+    return {"id": row.id, "username": row.username} if row else None
+
+
+def _require(token):
+    u = user_from_token(token)
+    if not u:
+        raise HTTPException(401, "로그인이 필요해요")
+    return u
+
+
+def _set_cookie(resp, token):
+    resp.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+
+
+def anon_name(user_id, code):
+    """종목마다 다른 익명 이름. 같은 사람이라도 다른 종목방에서는 이름이 다르다."""
+    return hmac.new(SECRET, f"{user_id}:{code}".encode(), hashlib.sha256).hexdigest()[:6].upper()
+
+
+# ---------------------------------------------------------------- 회원 API
+
+class Credentials(BaseModel):
+    username: str = Field(min_length=3, max_length=20, pattern=r"^[A-Za-z0-9_가-힣]+$")
+    password: str = Field(min_length=8, max_length=100)
+
+
+@router.post("/api/auth/signup")
+def signup(body: Credentials, resp: Response):
+    with db.begin() as c:
+        if c.execute(select(users.c.id).where(users.c.username == body.username)).first():
+            raise HTTPException(409, "이미 있는 아이디예요")
+        uid = c.execute(insert(users).values(username=body.username, pw_hash=_hash_pw(body.password),
+                                             created=int(time.time()))).inserted_primary_key[0]
+    _set_cookie(resp, _new_session(uid))
+    return {"username": body.username}
+
+
+@router.post("/api/auth/login")
+def login(body: Credentials, resp: Response):
+    with db.connect() as c:
+        row = c.execute(select(users).where(users.c.username == body.username)).first()
+    if not row or not _check_pw(body.password, row.pw_hash):
+        raise HTTPException(401, "아이디나 비밀번호가 맞지 않아요")
+    _set_cookie(resp, _new_session(row.id))
+    return {"username": row.username}
+
+
+@router.post("/api/auth/logout")
+def logout(resp: Response, ks_session: str | None = Cookie(None)):
+    if ks_session:
+        with db.begin() as c:
+            c.execute(delete(sessions).where(
+                sessions.c.token_hash == hashlib.sha256(ks_session.encode()).hexdigest()))
+    resp.delete_cookie(COOKIE)
+    return {"ok": True}
+
+
+def _holdings_of(user_id):
+    with db.connect() as c:
+        rows = c.execute(select(holdings).where(holdings.c.user_id == user_id)).all()
+    return {r.code: {"code": r.code, "qty": r.qty, "avg_price": r.avg_price, "source": r.source} for r in rows}
+
+
+@router.get("/api/me")
+def me(ks_session: str | None = Cookie(None)):
+    u = user_from_token(ks_session)
+    if not u:
+        return {"user": None}
+    return {"user": {"username": u["username"]}, "holdings": list(_holdings_of(u["id"]).values())}
+
+
+class Holding(BaseModel):
+    qty: int = Field(ge=0, le=10 ** 9)
+    avg_price: float = Field(gt=0, le=10 ** 9)
+
+
+def _upsert_holding(c, user_id, code, qty, avg_price, source):
+    c.execute(delete(holdings).where(holdings.c.user_id == user_id, holdings.c.code == code))
+    if qty > 0:
+        c.execute(insert(holdings).values(user_id=user_id, code=code, qty=qty, avg_price=avg_price,
+                                          source=source, updated=int(time.time())))
+
+
+@router.put("/api/me/holdings/{code}")
+def set_holding(code: str, body: Holding, ks_session: str | None = Cookie(None)):
+    u = _require(ks_session)
+    if not re.fullmatch(r"\d{6}", code):
+        raise HTTPException(400, "종목 코드가 올바르지 않아요")
+    with db.begin() as c:
+        _upsert_holding(c, u["id"], code, body.qty, body.avg_price, "manual")
+    return {"holdings": list(_holdings_of(u["id"]).values())}
+
+
+@router.delete("/api/me/holdings/{code}")
+def remove_holding(code: str, ks_session: str | None = Cookie(None)):
+    u = _require(ks_session)
+    with db.begin() as c:
+        c.execute(delete(holdings).where(holdings.c.user_id == u["id"], holdings.c.code == code))
+    return {"holdings": list(_holdings_of(u["id"]).values())}
+
+
+class KisLink(BaseModel):
+    app_key: str = Field(min_length=10, max_length=100)
+    app_secret: str = Field(min_length=10, max_length=300)
+    account: str = Field(pattern=r"^\d{8}-?\d{2}$")
+
+
+@router.post("/api/me/broker/kis")
+def link_kis(body: KisLink, ks_session: str | None = Cookie(None)):
+    """한국투자증권 잔고를 불러와 '증권사 인증' 보유로 저장한다. 앱키·시크릿·계좌번호는 저장하지 않는다."""
+    u = _require(ks_session)
+    account = body.account if "-" in body.account else f"{body.account[:8]}-{body.account[8:]}"
+    try:
+        rows = realtime.KIS(body.app_key, body.app_secret).holdings(account)
+    except Exception as e:
+        raise HTTPException(502, f"증권사에서 잔고를 불러오지 못했어요 ({str(e)[:80]})")
+    with db.begin() as c:
+        c.execute(delete(holdings).where(holdings.c.user_id == u["id"], holdings.c.source == "kis"))
+        for h in rows:
+            _upsert_holding(c, u["id"], h["code"], h["qty"], h["avg_price"] or 1, "kis")
+    return {"imported": len(rows), "holdings": list(_holdings_of(u["id"]).values())}
+
+
+# ---------------------------------------------------------------- 채팅
+
+MAX_LEN = 200
+MIN_GAP = 3.0  # 초. 도배 방지
+# 리딩방 홍보·연락처 유도를 막는다
+BLOCK = re.compile(r"(https?://|www\.|open\.kakao|t\.me/|카톡|오픈채팅|텔레그램|리딩방|01[016789][-\s.]?\d{3,4}[-\s.]?\d{4})", re.I)
+
+
+def _public(row):
+    return {"id": row.id, "anon": row.anon, "qty": row.qty, "ret_pct": row.ret_pct,
+            "verified": bool(row.verified), "text": row.text,
+            "time": datetime.fromtimestamp(row.created).strftime("%H:%M")}
+
+
+@router.get("/api/chat/{code}")
+def chat_history(code: str, limit: int = 50):
+    with db.connect() as c:
+        rows = c.execute(select(messages).where(messages.c.code == code)
+                         .order_by(messages.c.id.desc()).limit(min(limit, 200))).all()
+    return {"messages": [_public(r) for r in reversed(rows)]}
+
+
+class Hub:
+    """종목방별 웹소켓 연결과 1초 시세 방송."""
+
+    def __init__(self, interval=1.0):
+        self.rooms: dict[str, set[WebSocket]] = {}
+        self.last: dict[str, dict] = {}
+        self.last_post: dict[int, float] = {}
+        self.interval = interval
+        self.task = None
+
+    def ensure_running(self):
+        if self.task is None or self.task.done():
+            self.task = asyncio.create_task(self._loop())
+
+    async def _loop(self):
+        while True:
+            codes = [c for c, s in self.rooms.items() if s]
+            if codes:
+                try:
+                    qs = await asyncio.to_thread(realtime.quotes, codes)
+                except Exception:
+                    qs = {}
+                now = datetime.now().strftime("%H:%M:%S")
+                for code, q in qs.items():
+                    self.last[code] = q
+                    await self.broadcast(code, {"type": "quote", "ts": now, **q})
+            await asyncio.sleep(self.interval)
+
+    async def broadcast(self, code, msg):
+        dead = []
+        for ws in list(self.rooms.get(code, ())):
+            try:
+                await ws.send_json(msg)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.rooms[code].discard(ws)
+
+    def viewers(self, code):
+        return len(self.rooms.get(code, ()))
+
+
+hub = Hub(float(os.environ.get("REALTIME_INTERVAL", "1")))
+
+
+def _post(user, code, text):
+    """채팅 한 줄 저장. 오류면 사용자에게 보여줄 문장을 돌려준다."""
+    text = " ".join(text.split())
+    if not text:
+        return None, "내용을 입력해 주세요"
+    if len(text) > MAX_LEN:
+        return None, f"{MAX_LEN}자까지 쓸 수 있어요"
+    if BLOCK.search(text):
+        return None, "링크·연락처·외부 채팅방 안내는 쓸 수 없어요"
+    if time.time() - hub.last_post.get(user["id"], 0) < MIN_GAP:
+        return None, "조금 천천히 보내 주세요"
+    h = _holdings_of(user["id"]).get(code)
+    if not h:
+        return None, "이 종목을 보유한 분만 글을 쓸 수 있어요"
+    price = (hub.last.get(code) or {}).get("price")
+    if not price:
+        try:
+            price = realtime.quotes([code])[code]["price"]
+        except Exception:
+            price = None
+    ret = round((price / h["avg_price"] - 1) * 100, 2) if price and h["avg_price"] else None
+    now = int(time.time())
+    with db.begin() as c:
+        mid = c.execute(insert(messages).values(
+            code=code, user_id=user["id"], anon=anon_name(user["id"], code), qty=h["qty"], ret_pct=ret,
+            verified=int(h["source"] == "kis"), text=text, created=now)).inserted_primary_key[0]
+        row = c.execute(select(messages).where(messages.c.id == mid)).first()
+    hub.last_post[user["id"]] = time.time()
+    return _public(row), None
+
+
+@router.websocket("/api/ws/stock/{code}")
+async def stock_socket(ws: WebSocket, code: str):
+    if not re.fullmatch(r"\d{6}", code):
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    user = await asyncio.to_thread(user_from_token, ws.cookies.get(COOKIE))
+    room = hub.rooms.setdefault(code, set())
+    room.add(ws)
+    hub.ensure_running()
+    hello = {"type": "hello", "viewers": hub.viewers(code), "source": realtime.source_name(),
+             "me": anon_name(user["id"], code) if user else None}
+    if code in hub.last:
+        hello["quote"] = hub.last[code]
+    await ws.send_json(hello)
+    await hub.broadcast(code, {"type": "viewers", "viewers": hub.viewers(code)})
+    try:
+        while True:
+            data = await ws.receive_json()
+            if data.get("type") != "chat":
+                continue
+            if not user:
+                await ws.send_json({"type": "error", "text": "로그인하면 채팅할 수 있어요"})
+                continue
+            msg, err = await asyncio.to_thread(_post, user, code, str(data.get("text", "")))
+            if err:
+                await ws.send_json({"type": "error", "text": err})
+            else:
+                await hub.broadcast(code, {"type": "chat", **msg})
+    except (WebSocketDisconnect, RuntimeError, ValueError):
+        pass
+    finally:
+        room.discard(ws)
+        await hub.broadcast(code, {"type": "viewers", "viewers": hub.viewers(code)})
