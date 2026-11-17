@@ -539,6 +539,8 @@ function MarketCard({ d, onStock }) {
   const [mkt, setMkt] = useState('ALL')
   const [hover, setHover] = useState(null)
   const [movers, setMovers] = useState(null) // 누른 구분: up · flat · down
+  // 누르자마자 보이도록 오늘 목록을 미리 받아 둔다
+  useEffect(() => { loadMovers(`/api/movers?date=&market=${mkt}`).catch(() => {}) }, [mkt])
   const hist = useApi('/api/history?days=30')
   const ready = useReady()
   const b = d.breadth_by?.[mkt] ?? d.breadth
@@ -590,11 +592,9 @@ function MarketCard({ d, onStock }) {
               <span>{p.label}</span>
               <b><CountNum value={p.value} /></b>
               <em>{total ? Math.round((p.value / total) * 100) : 0}%</em>
-              <span className="chev">›</span>
             </li>
           ))}
         </ul>
-        <p className="legend-hint">누르면 종목 목록과 지난 날짜를 볼 수 있어요</p>
         {movers && <MoversModal group={movers} market={mkt} onClose={() => setMovers(null)}
           onStock={(c) => { setMovers(null); onStock(c) }} />}
 
@@ -637,14 +637,47 @@ function MarketCard({ d, onStock }) {
 
 const GROUP_NAME = { up: '오른 종목', flat: '보합', down: '내린 종목' }
 
+// 등락 목록 보관: 지난 날짜는 바뀌지 않으니 계속, 오늘(실시간)은 30초만
+const moversData = new Map()
+const moversWait = new Map()
+function loadMovers(url) {
+  const hit = moversData.get(url)
+  if (hit && (!hit.data.live || Date.now() - hit.at < 30000)) return Promise.resolve(hit.data)
+  if (!moversWait.has(url)) {
+    moversWait.set(url, fetch(url)
+      .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(new Error(e.detail || r.status)))))
+      .then((data) => { moversData.set(url, { data, at: Date.now() }); return data })
+      .finally(() => moversWait.delete(url)))
+  }
+  return moversWait.get(url)
+}
+
+/** 보관된 값이 있으면 바로, 없으면 받는 동안 이전 날짜 목록을 흐리게 보여준다 */
+function useMovers(url) {
+  const [res, setRes] = useState({ url: null, data: null, error: null })
+  useEffect(() => {
+    let alive = true
+    loadMovers(url).then((data) => alive && setRes({ url, data, error: null }))
+      .catch((error) => alive && setRes((r) => ({ ...r, url, error })))
+    return () => { alive = false }
+  }, [url])
+  const cached = moversData.get(url)?.data
+  const data = cached ?? res.data
+  const error = res.url === url ? res.error : null
+  return { data: error ? null : data, error, loading: !data && !error, stale: !cached && res.url !== url }
+}
+
 /** 날짜별 오른·보합·내린 종목 목록 */
 function MoversModal({ group: g0, market: m0, onClose, onStock }) {
   const [group, setGroup] = useState(g0)
   const [market, setMarket] = useState(m0)
   const [date, setDate] = useState('')
   const [shown, setShown] = useState(100)
-  const res = useApi(`/api/movers?date=${date}&market=${market}`)
+  const res = useMovers(`/api/movers?date=${date}&market=${market}`)
   const d = res.data
+  // 전날 목록도 미리 받아 ‹ 를 눌렀을 때 바로 보이게 한다
+  const prevDay = d ? d.dates[d.dates.indexOf(d.date) - 1] : null
+  useEffect(() => { if (prevDay) loadMovers(`/api/movers?date=${prevDay}&market=${market}`).catch(() => {}) }, [prevDay, market])
   const dates = d ? [...d.dates].reverse() : []
   const idx = d ? dates.indexOf(d.date) : -1
   const go = (dt) => { setDate(dt); setShown(100) }
@@ -673,7 +706,7 @@ function MoversModal({ group: g0, market: m0, onClose, onStock }) {
       </div>
       <Loading state={res}>
         {() => (
-          <div className="movers-list scroll">
+          <div className={`movers-list scroll ${res.stale ? 'stale' : ''}`}>
             <table className="tbl list">
               <thead><tr><th>#</th><th>종목명</th><th>종가</th><th>등락률</th><th>거래대금</th></tr></thead>
               <tbody>
@@ -773,7 +806,7 @@ function Backtest() {
 
 const SORTS = [
   ['score', '투자매력도순'], ['amount', '거래대금 상위'], ['marcap', '시가총액'],
-  ['up', '상승'], ['down', '하락'], ['volume', '거래량 상위'],
+  ['up', '상승'], ['down', '하락'], ['volume', '거래량 상위'], ['dividend', '배당 빠른 순'],
 ]
 
 // 억 단위 숫자 → "816조 6,905억"
@@ -852,7 +885,14 @@ function StockList({ code, setCode, pick }) {
     return () => clearTimeout(t)
   }, [q])
   const effSort = query && sort === 'score' ? 'marcap' : sort
-  const list = useApi(`/api/board?market=${market}&sort=${effSort}&q=${encodeURIComponent(query)}&limit=100`)
+  const [tick, setTick] = useState(0)
+  const list = useApi(`/api/board?market=${market}&sort=${effSort}&q=${encodeURIComponent(query)}&limit=100`, [tick])
+  const warming = effSort === 'dividend' && list.data?.div_progress?.running
+  useEffect(() => {
+    if (!warming) return
+    const t = setTimeout(() => setTick((n) => n + 1), 5000)
+    return () => clearTimeout(t)
+  }, [warming, tick])
   const rows = list.data?.rows
   useEffect(() => {
     if (!code && rows?.length) setCode(rows[0].code)
@@ -865,7 +905,16 @@ function StockList({ code, setCode, pick }) {
     up: ['거래대금', (r) => eokFmt(r.amount)],
     down: ['거래대금', (r) => eokFmt(r.amount)],
     volume: ['거래량', (r) => `${num(r.volume)}주`],
+    dividend: ['배당', (r) => r.div && (
+      <span className="div-cell" title={`배당기준일 ${md(r.div.record)}${r.div.confirmed ? ' (공시로 확정)' : ' (지난 일정으로 짐작)'}`}>
+        <b className={r.div.d_day <= 14 ? 'up' : ''}>{r.div.d_day === 0 ? 'D-day' : `D-${r.div.d_day}`}</b>
+        <small className="muted amt">
+          {r.div.per_share ? `${num(r.div.per_share)}원` : ''}{!r.div.confirmed && `${r.div.per_share ? ' · ' : ''}예상`}
+        </small>
+      </span>
+    )],
   }[effSort]
+  const prog = list.data?.div_progress
 
   return (
     <>
@@ -882,6 +931,12 @@ function StockList({ code, setCode, pick }) {
       </div>
       {effSort === 'score' && list.data && (
         <small className="muted">시가총액 상위 {list.data.universe}종목 중 순위</small>
+      )}
+      {effSort === 'dividend' && list.data && (
+        <small className="muted">
+          시가총액 상위 {list.data.universe}종목 중 다음 배당기준일이 가까운 순 · 금액은 1주당
+          {prog?.running && ` · 배당 일정 확인 중 (${prog.done}/${prog.total})`}
+        </small>
       )}
       <Loading state={list}>
         {(d) => (

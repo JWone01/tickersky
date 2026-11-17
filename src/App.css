@@ -642,8 +642,6 @@ button.fcard:hover { transform: translateY(-2px); }
 /* ---------------------------------------------------------------- 오른·내린 종목 */
 .legend-rows li.clickable { cursor: pointer; border-radius: 8px; }
 .legend-rows li.clickable:hover { background: rgb(127 127 127 / 10%); }
-.legend-rows .chev { color: var(--muted); margin-left: 4px; font-size: 16px; }
-.legend-hint { font-size: 11px; color: var(--muted); margin: 2px 0 8px; }
 .modal.wide { width: min(720px, 100%); }
 .movers-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
 .movers-bar select { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; padding: 6px 8px; font-size: 14px; }
@@ -662,3 +660,10 @@ button.fcard:hover { transform: translateY(-2px); }
 .movers-list { max-height: 52vh; overflow-y: auto; margin: 0 -18px; }
 .movers-list tr { cursor: pointer; }
 .btn.more { display: block; margin: 10px auto; }
+.div-cell { display: inline-block; font-variant-numeric: tabular-nums; }
+.div-cell small { font-size: 11px; }
+.movers-list.stale { opacity: 0.5; transition: opacity 0.15s; }
+.div-cell small.amt { display: block; white-space: nowrap; }
+/* 패널이 좁을 때 전일대비·배당 칸은 두 줄로 접힌다 (표가 패널 밖으로 밀려 잘리지 않게) */
+.tbl.list td:nth-child(4), .tbl.list td:nth-child(5) { white-space: normal; }
+.tbl.list td:nth-child(4) .up, .tbl.list td:nth-child(4) .down, .tbl.list td:nth-child(4) .flat { display: inline-block; }

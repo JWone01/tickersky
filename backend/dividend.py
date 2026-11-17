@@ -15,6 +15,7 @@
 """
 import calendar
 import html
+import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -144,14 +145,75 @@ def _load(code):
             "checked": datetime.now().strftime("%Y-%m-%d %H:%M")}
 
 
-def schedule(code):
-    """6시간 캐시. 실패하면 None."""
-    hit = _cache.get(code)
-    if hit and time.time() - hit[0] < 6 * 3600:
-        return hit[1]
+# ---------------------------------------------------------------- 보관 (메모리 + DB)
+
+TTL = 6 * 3600
+TABLE = "dividend_cache"
+progress = {"done": 0, "total": 0, "running": False}
+
+
+def _db_get(code):
+    from sqlalchemy import text
+    from .db import engine as db
+    try:
+        with db.connect() as c:
+            row = c.execute(text(f"select checked, body from {TABLE} where code = :c"), {"c": code}).first()
+    except Exception:
+        return None
+    return (row[0], json.loads(row[1])) if row else None
+
+
+def _db_put(code, val):
+    from sqlalchemy import text
+    from .db import engine as db
+    with db.begin() as c:
+        c.execute(text(f"create table if not exists {TABLE} (code varchar(12) primary key, checked float, body text)"))
+        c.execute(text(f"delete from {TABLE} where code = :c"), {"c": code})
+        c.execute(text(f"insert into {TABLE} (code, checked, body) values (:c, :t, :b)"),
+                  {"c": code, "t": time.time(), "b": json.dumps(val, ensure_ascii=False)})
+
+
+def _refresh_dday(val):
+    """저장해 둔 값의 D-day를 오늘 기준으로 다시 센다."""
+    nd = val.get("next") if val else None
+    if nd:
+        nd["d_day"] = (date.fromisoformat(nd["record"]) - date.today()).days
+    return val
+
+
+def schedule(code, max_age=TTL):
+    """메모리 → DB → 공시 순으로 찾는다. 실패하면 None."""
+    hit = _cache.get(code) or _db_get(code)
+    if hit and time.time() - hit[0] < max_age:
+        _cache[code] = hit
+        return _refresh_dday(hit[1])
     try:
         val = _load(code)
     except Exception:
-        return hit[1] if hit else None
+        return _refresh_dday(hit[1]) if hit else None
     _cache[code] = (time.time(), val)
+    try:
+        _db_put(code, val)
+    except Exception:
+        pass
     return val
+
+
+def cached(code):
+    """네트워크 없이 보관된 값만 (목록 정렬용)."""
+    hit = _cache.get(code)
+    return _refresh_dday(hit[1]) if hit else None
+
+
+def warm(codes, pause=0.3):
+    """서버가 켜질 때 대상 종목의 배당 일정을 뒤에서 미리 채운다. DB에 12시간 안 값이 있으면 그것을 쓴다."""
+    progress.update(done=0, total=len(codes), running=True)
+    for code in codes:
+        hit = _cache.get(code) or _db_get(code)
+        if hit and time.time() - hit[0] < 2 * TTL:
+            _cache[code] = hit
+        else:
+            schedule(code)
+            time.sleep(pause)
+        progress["done"] += 1
+    progress["running"] = False

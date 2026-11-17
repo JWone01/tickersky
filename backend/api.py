@@ -63,6 +63,8 @@ class State:
 
 S = State()
 S.load()
+# 배당 빠른 순 정렬을 위해 대상 종목의 배당 일정을 뒤에서 미리 채운다 (DB에 있으면 바로 끝남)
+threading.Thread(target=dividend.warm, args=(list(S.signals.index),), daemon=True).start()
 
 
 def live_listing():
@@ -302,15 +304,29 @@ def board(market: str = "ALL", q: str = "", sort: str = "marcap", limit: int = 1
     if sort == "score":
         df = df[df["code"].isin(S.signals.index)].copy()
         df["score"] = df["code"].map(S.signals["total_score"]) if "total_score" in S.signals else np.nan
-    col, asc = BOARD_SORT.get(sort, BOARD_SORT["marcap"])
-    df = df.sort_values(col, ascending=asc).head(limit)
+    divs = {}
+    if sort == "dividend":
+        # 배당 일정을 확인한 종목 중 다음 배당기준일이 가까운 순 (오늘 포함, 예상 포함)
+        for c in df["code"]:
+            nd = (dividend.cached(c) or {}).get("next")
+            if nd and nd["d_day"] >= 0:
+                divs[c] = nd
+        df = df[df["code"].isin(divs)].copy()
+        df["div_d"] = df["code"].map(lambda c: divs[c]["d_day"])
+        df = df.sort_values(["div_d", "marcap"], ascending=[True, False]).head(limit)
+    else:
+        col, asc = BOARD_SORT.get(sort, BOARD_SORT["marcap"])
+        df = df.sort_values(col, ascending=asc).head(limit)
     rows = []
     for x in df.itertuples():
         rows.append({"code": x.code, "name": x.name, "market": x.market, "close": x.close,
                      "change": x.change, "change_pct": x.change_pct, "volume": x.volume,
                      "amount": r(x.amount / 1e8, 0), "marcap": r(x.marcap / 1e8, 0),
                      **signal_fields(x.code)})
-    return {"rows": rows, "universe": len(S.signals),
+        nd = divs.get(x.code)
+        if nd:
+            rows[-1]["div"] = {k: nd.get(k) for k in ("d_day", "record", "per_share", "confirmed")}
+    return {"rows": rows, "universe": len(S.signals), "div_progress": dividend.progress,
             "updated": time.strftime("%H:%M:%S", time.localtime(S.listing_at))}
 
 
