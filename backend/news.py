@@ -1,6 +1,6 @@
 """뉴스 · 공시 (네이버 금융 모바일, 비공식 경로).
 
-- 종목 뉴스, 같은 그룹 계열사 뉴스 묶음(SK, LG, 삼성 …), 공시
+- 종목 뉴스, 같은 그룹 계열사 뉴스 묶음(SK, LG, 삼성 …), 같은 업종 뉴스 묶음(네이버 업종 분류), 공시
 - 많이 본 뉴스(네이버 증권 조회수 순위) + 제목에 나온 종목 찾기
 """
 import html
@@ -119,12 +119,8 @@ def stock_news(code, size=20):
     return _cached(("news", code), 60, load)
 
 
-def group_news(code, name, listing):
-    """같은 그룹 계열사 뉴스를 모아 최신순으로. 같은 기사는 하나로 합치고 관련 회사를 모두 붙인다."""
-    group = group_of(name)
-    if not group:
-        return None
-    comps = affiliates(group, listing)
+def _merge(comps):
+    """회사 목록의 뉴스를 모아 최신순으로. 같은 기사는 하나로 합치고 관련 회사를 모두 붙인다."""
     with ThreadPoolExecutor(6) as ex:
         results = list(ex.map(lambda c: (c, _safe(stock_news, c["code"], 10)), comps))
     merged = {}
@@ -133,8 +129,50 @@ def group_news(code, name, listing):
             m = merged.setdefault(it["id"], {**it, "companies": []})
             if comp["name"] not in [c["name"] for c in m["companies"]]:
                 m["companies"].append({"code": comp["code"], "name": comp["name"]})
-    items = sorted(merged.values(), key=lambda x: x["time"] or "", reverse=True)[:50]
-    return {"group": group, "companies": comps, "items": items}
+    return sorted(merged.values(), key=lambda x: x["time"] or "", reverse=True)[:50]
+
+
+def group_news(code, name, listing):
+    """같은 그룹 계열사 뉴스 묶음."""
+    group = group_of(name)
+    if not group:
+        return None
+    comps = affiliates(group, listing)
+    return {"group": group, "companies": comps, "items": _merge(comps)}
+
+
+# ---------------------------------------------------------------- 업종 (네이버 업종 분류 79개, 코스닥 포함)
+
+def industry_of(code):
+    """종목의 네이버 업종 번호. 하루 보관."""
+    return _cached(("ind_of", code), 86400, lambda: _get(f"/stock/{code}/integration").get("industryCode"))
+
+
+def industry(no, listing):
+    """업종 이름·등락과 소속 종목(시가총액 큰 순)."""
+    def load():
+        first = _get(f"/stocks/industry/{no}", page=1, pageSize=100)
+        stocks = first["stocks"]
+        if first.get("totalCount", 0) > 100:
+            stocks += _get(f"/stocks/industry/{no}", page=2, pageSize=100)["stocks"]
+        return first["groupInfo"], [x["itemCode"] for x in stocks]
+    info, codes = _cached(("ind", no), 120, load)
+    members = listing[listing["code"].isin(codes)].sort_values("marcap", ascending=False)
+    return {"no": no, "name": info["name"], "change_pct": float(info["changeRate"]),
+            "up": info["riseCount"], "down": info["fallCount"], "flat": info["steadyCount"],
+            "count": info["totalCount"], "members": members[["code", "name"]].to_dict("records")}
+
+
+def industry_news(code, listing):
+    """같은 업종 시가총액 상위 회사들의 뉴스 묶음."""
+    no = industry_of(code)
+    if not no:
+        return None
+    ind = industry(no, listing)
+    comps = ind["members"][:MAX_AFFILIATES]
+    if not any(c["code"] == code for c in comps):  # 이 종목은 작아도 늘 넣는다
+        comps = comps[:MAX_AFFILIATES - 1] + [c for c in ind["members"] if c["code"] == code]
+    return {"industry": {k: v for k, v in ind.items() if k != "members"}, "companies": comps, "items": _merge(comps)}
 
 
 def _safe(fn, *a):

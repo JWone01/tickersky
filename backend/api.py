@@ -571,13 +571,17 @@ def _name_of(code):
 
 @app.get("/api/news/{code}")
 def stock_news(code: str, scope: str = "stock"):
-    """scope=stock: 이 종목 뉴스 / group: 같은 그룹 계열사 뉴스 묶음"""
+    """scope=stock: 이 종목 뉴스 / group: 같은 그룹 계열사 뉴스 묶음 / industry: 같은 업종 뉴스 묶음"""
     name = _name_of(code)
     try:
         if scope == "group":
             g = news.group_news(code, name, live_listing())
             if g:
                 return {"name": name, **g}
+        if scope == "industry":
+            g = news.industry_news(code, live_listing())
+            if g:
+                return {"name": name, "group": news.group_of(name), **g}
         return {"name": name, "group": news.group_of(name), "items": news.stock_news(code)}
     except Exception as e:
         raise HTTPException(503, f"뉴스를 불러오지 못했어요 ({e})")

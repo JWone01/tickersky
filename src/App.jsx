@@ -1384,23 +1384,35 @@ function usePolling(path, ms = 60000) {
   return useApi(path, [tick])
 }
 
+const NEWS_SCOPES = [['stock', null], ['group', '그룹'], ['industry', '업종'], ['disc', '공시']]
+
 function NewsPanel({ code, name, onPick }) {
-  const [scope, setScope] = useState('stock') // stock · group · disc
-  const news = usePolling(scope === 'disc' ? `/api/disclosure/${code}` : `/api/news/${code}?scope=${scope === 'group' ? 'group' : 'stock'}`)
+  const [scope, setScope] = useState('stock') // stock · group · industry · disc
+  const news = usePolling(scope === 'disc' ? `/api/disclosure/${code}` : `/api/news/${code}?scope=${scope}`)
   const group = news.data?.group
+  const ind = news.data?.industry
   return (
     <div className="news-pane">
       <div className="seg full">
-        <button className={scope === 'stock' ? 'on' : ''} onClick={() => setScope('stock')}>{name || '이 종목'}</button>
-        <button className={scope === 'group' ? 'on' : ''} onClick={() => setScope('group')}>그룹 계열사</button>
-        <button className={scope === 'disc' ? 'on' : ''} onClick={() => setScope('disc')}>공시</button>
+        {NEWS_SCOPES.map(([v, l]) => (
+          <button key={v} className={scope === v ? 'on' : ''} onClick={() => setScope(v)}>{l ?? (name || '이 종목')}</button>
+        ))}
       </div>
       {scope === 'group' && news.data && !news.data.companies && (
         <p className="note">{name}은(는) 묶어 볼 그룹 정보가 없어요. 이 종목 뉴스만 보여 드려요.</p>
       )}
-      {scope === 'group' && news.data?.companies && (
+      {scope === 'industry' && news.data && !ind && (
+        <p className="note">{name}은(는) 업종 정보가 없어요. 이 종목 뉴스만 보여 드려요.</p>
+      )}
+      {scope === 'industry' && ind && (
+        <p className="note ind-head">
+          <b>{ind.name}</b> 업종 {ind.count}종목 · 오늘 <b className={tone(ind.change_pct)}>{pct(ind.change_pct)}</b>
+          {' '}(<span className="up">{ind.up} 오름</span> · <span className="down">{ind.down} 내림</span>)
+        </p>
+      )}
+      {(scope === 'group' || scope === 'industry') && news.data?.companies && (
         <div className="chips affil">
-          <small className="muted">{group} 그룹 {news.data.companies.length}개사</small>
+          <small className="muted">{scope === 'group' ? `${group} 그룹 ${news.data.companies.length}개사` : '시가총액 상위'}</small>
           {news.data.companies.map((c) => (
             <button key={c.code} className={c.code === code ? 'on' : ''} onClick={() => onPick(c.code)}>{c.name}</button>
           ))}

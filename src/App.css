@@ -208,7 +208,8 @@
 .stocks { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; align-items: start; }
 .list-pane { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 16px); }
 .list-scroll { overflow-y: auto; margin: 0 -18px -18px; }
-.seg.full { margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--bg); padding: 3px; border-radius: 10px; }
+.seg.full { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--bg); padding: 3px; border-radius: 10px; }
+.seg.full button { overflow: hidden; text-overflow: ellipsis; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips button {
   border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 5px 11px;
