@@ -517,3 +517,52 @@ button.fcard:hover { transform: translateY(-2px); }
 @media (prefers-reduced-motion: reduce) {
   .live.on i, .flash { animation: none; }
 }
+
+/* ---------------------------------------------------------------- 생방송형 채팅 */
+.live-chat .chat-head { align-items: center; }
+.live-pill { background: #e5383b; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.5px; }
+.chat-stat { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-stat b { color: var(--text); }
+.chat-pulse { width: 120px; height: 22px; margin-left: auto; fill: var(--accent); opacity: 0.85; }
+.demo-note { font-size: 12px; color: var(--fear-1); margin: 6px 0 0; }
+.chat-wrap { position: relative; }
+.live-chat .chat-list {
+  height: 420px; gap: 0; padding: 6px 4px; background: var(--fc-dark); border-color: transparent;
+  color: #ecebef; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.live-chat .line {
+  display: block; padding: 3px 8px; border-radius: 6px; font-size: 13.5px; line-height: 1.55;
+  word-break: break-word; animation: chat-in 0.22s var(--ease-out);
+}
+.live-chat .line:hover { background: rgb(255 255 255 / 6%); }
+.live-chat .line > * { margin-right: 6px; }
+.live-chat .line time { color: #8c8a93; font-size: 11px; font-variant-numeric: tabular-nums; }
+.live-chat .nick { font-weight: 700; }
+.live-chat .nick.staff { color: #1e1e1e; background: #f5c542; padding: 0 5px; border-radius: 4px; }
+.live-chat .qty { font-size: 11px; color: #b9b7bf; background: rgb(255 255 255 / 8%); padding: 0 5px; border-radius: 4px; }
+.live-chat .ret { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.live-chat .ret.up { color: #ff6b6b; }
+.live-chat .ret.down { color: #6aa5ff; }
+.live-chat .ret.flat { color: #b9b7bf; }
+.live-chat .vmark { color: #4fae7a; font-size: 11px; }
+.live-chat .txt { color: #ecebef; }
+.live-chat .line.mine { background: rgb(124 156 255 / 14%); }
+.live-chat .line.admin { background: rgb(245 197 66 / 12%); }
+.live-chat .hide { display: none; border: 0; background: none; color: #ff8f8f; font-size: 11px; cursor: pointer; }
+.live-chat .line:hover .hide { display: inline; }
+.live-chat .chat-list .state { color: #8c8a93; }
+.new-msgs {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  border: 0; border-radius: 999px; padding: 6px 14px; background: var(--accent); color: #fff;
+  font-weight: 700; font-size: 12px; cursor: pointer; box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+}
+@keyframes chat-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.admin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.admin-row .seg { margin-left: 0; }
+@media (max-width: 560px) {
+  .live-chat .chat-list { height: 340px; }
+  .chat-pulse { width: 80px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-chat .line { animation: none; }
+}

@@ -3,7 +3,8 @@
 - 비밀번호는 scrypt로 해시해서 저장한다. 로그인은 httpOnly 쿠키 세션(토큰은 sha256으로만 저장).
 - 채팅 화면에는 아이디를 절대 내보내지 않는다. 종목마다 다른 익명 이름(HMAC)을 쓰므로
   두 종목방의 글을 이어 붙여 한 사람의 포트폴리오를 알아내기 어렵다.
-- 글은 그 종목을 보유(수량 > 0)한 회원만 쓸 수 있다. 읽기는 누구나.
+- 글은 그 종목을 보유(수량 > 0)한 회원만 쓸 수 있다. 읽기는 누구나. 관리자는 보유 없이 '운영자'로 쓰고, 글을 숨길 수 있다.
+- 데모 대화(demo_chat.py)가 켜져 있으면 봇 회원의 글이 demo=1로 섞인다. 화면에 '데모 대화' 표시가 붙는다.
 """
 import asyncio
 import hashlib
@@ -17,7 +18,7 @@ from datetime import datetime
 from fastapi import APIRouter, Cookie, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from sqlalchemy import (BigInteger, Column, Float, ForeignKey, Integer, MetaData, String, Table, Text,
-                        UniqueConstraint, delete, insert, select)
+                        UniqueConstraint, delete, insert, inspect, select, text, update)
 
 from . import realtime
 from .db import ROOT
@@ -32,6 +33,8 @@ users = Table(
     Column("username", String(32), unique=True, nullable=False),
     Column("pw_hash", String(200), nullable=False),
     Column("created", BigInteger, nullable=False),
+    Column("is_admin", Integer, nullable=False, default=0),
+    Column("is_bot", Integer, nullable=False, default=0),  # 데모 대화용 봇. 로그인 불가
 )
 sessions = Table(
     "sessions", meta,
@@ -60,8 +63,25 @@ messages = Table(
     Column("verified", Integer, nullable=False),
     Column("text", Text, nullable=False),
     Column("created", BigInteger, nullable=False),
+    Column("demo", Integer, nullable=False, default=0),
+    Column("admin", Integer, nullable=False, default=0),
+    Column("hidden", Integer, nullable=False, default=0),
 )
 meta.create_all(db)
+
+
+def _migrate():
+    """예전에 만든 테이블에 새 칸이 없으면 붙인다."""
+    insp = inspect(db)
+    for table in (users, messages):
+        have = {c["name"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name not in have:
+                with db.begin() as c:
+                    c.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {col.name} INTEGER NOT NULL DEFAULT 0"))
+
+
+_migrate()
 
 SESSION_DAYS = 30
 COOKIE = "ks_session"
@@ -87,6 +107,8 @@ def _hash_pw(pw, salt=None):
 
 
 def _check_pw(pw, stored):
+    if not stored.startswith("scrypt$"):  # 봇 등 로그인 불가 계정
+        return False
     _, salt, h = stored.split("$")
     return hmac.compare_digest(_hash_pw(pw, bytes.fromhex(salt)).split("$")[2], h)
 
@@ -104,17 +126,24 @@ def user_from_token(token):
         return None
     with db.connect() as c:
         row = c.execute(
-            select(users.c.id, users.c.username)
+            select(users.c.id, users.c.username, users.c.is_admin)
             .join(sessions, sessions.c.user_id == users.c.id)
             .where(sessions.c.token_hash == hashlib.sha256(token.encode()).hexdigest(),
                    sessions.c.expires > int(time.time()))).first()
-    return {"id": row.id, "username": row.username} if row else None
+    return {"id": row.id, "username": row.username, "is_admin": bool(row.is_admin)} if row else None
 
 
 def _require(token):
     u = user_from_token(token)
     if not u:
         raise HTTPException(401, "로그인이 필요해요")
+    return u
+
+
+def _require_admin(token):
+    u = _require(token)
+    if not u["is_admin"]:
+        raise HTTPException(403, "관리자만 할 수 있어요")
     return u
 
 
@@ -176,7 +205,8 @@ def me(ks_session: str | None = Cookie(None)):
     u = user_from_token(ks_session)
     if not u:
         return {"user": None}
-    return {"user": {"username": u["username"]}, "holdings": list(_holdings_of(u["id"]).values())}
+    return {"user": {"username": u["username"], "is_admin": u["is_admin"]},
+            "holdings": list(_holdings_of(u["id"]).values())}
 
 
 class Holding(BaseModel):
@@ -241,14 +271,14 @@ BLOCK = re.compile(r"(https?://|www\.|open\.kakao|t\.me/|카톡|오픈채팅|텔
 
 def _public(row):
     return {"id": row.id, "anon": row.anon, "qty": row.qty, "ret_pct": row.ret_pct,
-            "verified": bool(row.verified), "text": row.text,
+            "verified": bool(row.verified), "text": row.text, "demo": bool(row.demo), "admin": bool(row.admin),
             "time": datetime.fromtimestamp(row.created).strftime("%H:%M")}
 
 
 @router.get("/api/chat/{code}")
 def chat_history(code: str, limit: int = 50):
     with db.connect() as c:
-        rows = c.execute(select(messages).where(messages.c.code == code)
+        rows = c.execute(select(messages).where(messages.c.code == code, messages.c.hidden == 0)
                          .order_by(messages.c.id.desc()).limit(min(limit, 200))).all()
     return {"messages": [_public(r) for r in reversed(rows)]}
 
@@ -262,10 +292,16 @@ class Hub:
         self.last_post: dict[int, float] = {}
         self.interval = interval
         self.task = None
+        self.demo_task = None
+        on = os.environ.get("DEMO_CHAT", "0") not in ("0", "", "false")
+        self.demo = {"on": on, "speed": os.environ.get("DEMO_CHAT_SPEED", "normal")}
 
     def ensure_running(self):
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self._loop())
+        if self.demo_task is None or self.demo_task.done():
+            from . import demo_chat
+            self.demo_task = asyncio.create_task(demo_chat.run(self))
 
     async def _loop(self):
         while True:
@@ -310,6 +346,8 @@ def _post(user, code, text):
     if time.time() - hub.last_post.get(user["id"], 0) < MIN_GAP:
         return None, "조금 천천히 보내 주세요"
     h = _holdings_of(user["id"]).get(code)
+    if user["is_admin"] and not h:
+        return _save(code, user["id"], "운영자", 0, None, False, text, admin=True), None
     if not h:
         return None, "이 종목을 보유한 분만 글을 쓸 수 있어요"
     price = (hub.last.get(code) or {}).get("price")
@@ -319,14 +357,19 @@ def _post(user, code, text):
         except Exception:
             price = None
     ret = round((price / h["avg_price"] - 1) * 100, 2) if price and h["avg_price"] else None
-    now = int(time.time())
+    msg = _save(code, user["id"], anon_name(user["id"], code), h["qty"], ret, h["source"] == "kis", text)
+    return msg, None
+
+
+def _save(code, user_id, anon, qty, ret, verified, text, demo=False, admin=False):
     with db.begin() as c:
         mid = c.execute(insert(messages).values(
-            code=code, user_id=user["id"], anon=anon_name(user["id"], code), qty=h["qty"], ret_pct=ret,
-            verified=int(h["source"] == "kis"), text=text, created=now)).inserted_primary_key[0]
+            code=code, user_id=user_id, anon=anon, qty=qty, ret_pct=ret, verified=int(verified), text=text,
+            created=int(time.time()), demo=int(demo), admin=int(admin))).inserted_primary_key[0]
         row = c.execute(select(messages).where(messages.c.id == mid)).first()
-    hub.last_post[user["id"]] = time.time()
-    return _public(row), None
+    if not demo:
+        hub.last_post[user_id] = time.time()
+    return _public(row)
 
 
 @router.websocket("/api/ws/stock/{code}")
@@ -340,7 +383,7 @@ async def stock_socket(ws: WebSocket, code: str):
     room.add(ws)
     hub.ensure_running()
     hello = {"type": "hello", "viewers": hub.viewers(code), "source": realtime.source_name(),
-             "me": anon_name(user["id"], code) if user else None}
+             "me": anon_name(user["id"], code) if user else None, "demo": hub.demo["on"]}
     if code in hub.last:
         hello["quote"] = hub.last[code]
     await ws.send_json(hello)
@@ -363,3 +406,37 @@ async def stock_socket(ws: WebSocket, code: str):
     finally:
         room.discard(ws)
         await hub.broadcast(code, {"type": "viewers", "viewers": hub.viewers(code)})
+
+
+# ---------------------------------------------------------------- 관리자
+
+@router.delete("/api/admin/chat/{mid}")
+async def hide_message(mid: int, ks_session: str | None = Cookie(None)):
+    _require_admin(ks_session)
+    with db.begin() as c:
+        row = c.execute(select(messages.c.code).where(messages.c.id == mid)).first()
+        if not row:
+            raise HTTPException(404, "글이 없어요")
+        c.execute(update(messages).where(messages.c.id == mid).values(hidden=1))
+    await hub.broadcast(row.code, {"type": "hide", "id": mid})
+    return {"ok": True}
+
+
+class DemoSetting(BaseModel):
+    on: bool
+    speed: str = Field("normal", pattern="^(slow|normal|fast)$")
+
+
+@router.get("/api/admin/demo")
+def get_demo(ks_session: str | None = Cookie(None)):
+    _require_admin(ks_session)
+    return hub.demo
+
+
+@router.post("/api/admin/demo")
+async def set_demo(body: DemoSetting, ks_session: str | None = Cookie(None)):
+    _require_admin(ks_session)
+    hub.demo.update(on=body.on, speed=body.speed)
+    for code in list(hub.rooms):
+        await hub.broadcast(code, {"type": "demo", "on": body.on})
+    return hub.demo

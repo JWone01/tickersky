@@ -158,6 +158,8 @@ function AccountModal({ onClose }) {
         <button className="btn" disabled={busy}>{busy ? '불러오는 중…' : '잔고 불러오기'}</button>
       </form>
 
+      {a.user?.is_admin && <AdminSection />}
+
       <button className="btn link" onClick={async () => { await a.logout(); onClose() }}>로그아웃</button>
     </Modal>
   )
@@ -167,4 +169,36 @@ export function SourceBadge({ source }) {
   return source === 'kis'
     ? <span className="vbadge ok">증권사 확인</span>
     : <span className="vbadge">직접 입력</span>
+}
+
+/** 관리자: 데모 대화 켜기·끄기와 속도 */
+function AdminSection() {
+  const [demo, setDemo] = useState(null)
+  const [err, setErr] = useState(null)
+  useEffect(() => { call('/api/admin/demo').then(setDemo).catch((x) => setErr(x.message)) }, [])
+  const save = async (next) => {
+    try { setDemo(await call('/api/admin/demo', 'POST', next)) } catch (x) { setErr(x.message) }
+  }
+  return (
+    <>
+      <h3>관리자 <small className="muted">채팅 글 옆 '숨기기'로 글을 내릴 수 있어요</small></h3>
+      {err && <p className="form-err">{err}</p>}
+      {demo && (
+        <div className="admin-row">
+          <span>데모 대화</span>
+          <span className="seg">
+            {[[false, '끄기'], [true, '켜기']].map(([v, l]) => (
+              <button key={l} className={demo.on === v ? 'on' : ''} onClick={() => save({ ...demo, on: v })}>{l}</button>
+            ))}
+          </span>
+          <span className="seg">
+            {[['slow', '느리게'], ['normal', '보통'], ['fast', '빠르게']].map(([v, l]) => (
+              <button key={v} className={demo.speed === v ? 'on' : ''} onClick={() => save({ ...demo, speed: v })}>{l}</button>
+            ))}
+          </span>
+        </div>
+      )}
+      <p className="note">데모 대화는 보고 있는 종목방에만 자동 글을 올리고, 화면에 '데모 대화' 표시가 붙어요.</p>
+    </>
+  )
 }

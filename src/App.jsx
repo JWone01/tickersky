@@ -941,46 +941,90 @@ function SecondChart({ ticks }) {
 
 /* ------------------------------------------------------------ 주주 채팅 */
 
+// 익명 이름마다 고정된 색 (생방송 채팅처럼 닉네임 색으로 구분)
+const nickColor = (anon) => `hsl(${(parseInt(anon, 16) || 0) % 360} 70% 62%)`
+
+/** 최근 60초 채팅 속도 막대 */
+function ChatPulse({ bins }) {
+  const max = Math.max(4, ...bins)
+  return (
+    <svg className="chat-pulse" viewBox="0 0 120 22" preserveAspectRatio="none" aria-hidden="true">
+      {bins.map((v, i) => (
+        <rect key={i} x={i * 2} y={22 - (v / max) * 20} width="1.4" height={(v / max) * 20 + 0.01} />
+      ))}
+    </svg>
+  )
+}
+
 function ChatPanel({ code, name, live, price }) {
   const auth = useAuth()
   const h = auth.holdingOf(code)
+  const isAdmin = !!auth.user?.is_admin
   const [text, setText] = useState('')
   const listRef = useRef(null)
   const [editing, setEditing] = useState(false)
+  const [readUpTo, setReadUpTo] = useState(null) // 위로 올려 볼 때 마지막으로 본 글 id. null이면 맨 아래를 따라감
 
+  const count = live.messages.length
+  const lastId = live.messages[count - 1]?.id
+  const stuck = readUpTo == null
+  const unread = stuck ? 0 : live.messages.filter((m) => m.id > readUpTo).length
   useEffect(() => {
     const el = listRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [live.messages.length])
+    if (el && stuck) el.scrollTop = el.scrollHeight
+  }, [lastId, stuck])
 
+  const onScroll = (e) => {
+    const el = e.currentTarget
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+    if (atBottom) setReadUpTo(null)
+    else if (stuck) setReadUpTo(lastId ?? 0)
+  }
+  const jump = () => {
+    const el = listRef.current
+    el.scrollTop = el.scrollHeight
+    setReadUpTo(null)
+  }
   const submit = (e) => {
     e.preventDefault()
     if (!text.trim()) return
     live.send(text)
     setText('')
+    jump()
   }
+  const hide = (id) => fetch(`/api/admin/chat/${id}`, { method: 'DELETE' })
+  const perMin = live.activity.reduce((a, b) => a + b, 0)
   const myRet = h && price ? (price / h.avg_price - 1) * 100 : null
+  const canWrite = auth.user && (h || isAdmin) && !editing
 
   return (
-    <section className="chat">
+    <section className="chat live-chat">
       <div className="chat-head">
+        <span className="live-pill">LIVE</span>
         <h3>{name} 주주 채팅</h3>
-        <small className="muted">익명 · 보유한 분만 글쓰기 · {live.info.viewers}명 보는 중</small>
+        <span className="chat-stat"><b>{num(live.info.viewers)}</b>명 시청 · 분당 <b>{num(perMin)}</b>개</span>
+        <ChatPulse bins={live.activity} />
       </div>
-      <div className="chat-list" ref={listRef}>
-        {live.messages.length === 0 && <div className="state">아직 대화가 없어요. 첫 글을 남겨 보세요.</div>}
-        {live.messages.map((m) => (
-          <div key={m.id} className={`msg ${m.anon === live.info.me ? 'mine' : ''}`}>
-            <div className="msg-meta">
-              <b className="anon">익명 {m.anon}</b>
-              <span className="qty">{num(m.qty)}주</span>
-              {m.ret_pct != null && <span className={`ret ${tone(m.ret_pct)}`}>{pct(m.ret_pct, 1)}</span>}
-              {m.verified && <span className="vbadge ok">증권사 확인</span>}
+      {live.info.demo && <p className="demo-note">데모 대화가 켜져 있어요. 자동으로 만든 체험용 글이 섞여 있어요.</p>}
+
+      <div className="chat-wrap">
+        <div className="chat-list" ref={listRef} onScroll={onScroll}>
+          {count === 0 && <div className="state">아직 대화가 없어요. 첫 글을 남겨 보세요.</div>}
+          {live.messages.map((m) => (
+            <div key={m.id} className={`line ${m.anon === live.info.me ? 'mine' : ''} ${m.admin ? 'admin' : ''}`}>
               <time>{m.time}</time>
+              {m.admin
+                ? <b className="nick staff">운영자</b>
+                : <b className="nick" style={{ color: nickColor(m.anon) }}>익명{m.anon.slice(0, 4)}</b>}
+              {!m.admin && <span className="qty">{num(m.qty)}주</span>}
+              {m.ret_pct != null && <span className={`ret ${tone(m.ret_pct)}`}>{pct(m.ret_pct, 1)}</span>}
+              {m.verified && <span className="vmark" title="증권사 확인">✔</span>}
+              <span className="txt">{m.text}</span>
+              {isAdmin && <button className="hide" onClick={() => hide(m.id)} aria-label="이 글 숨기기">숨기기</button>}
             </div>
-            <p>{m.text}</p>
-          </div>
-        ))}
+          ))}
+        </div>
+        {!stuck && unread > 0 && <button className="new-msgs" onClick={jump}>새 글 {unread > 99 ? '99+' : unread}개 ↓</button>}
       </div>
       {live.error && <p className="form-err chat-err">{live.error}</p>}
 
@@ -989,19 +1033,23 @@ function ChatPanel({ code, name, live, price }) {
           <span>주주 채팅은 회원만 쓸 수 있어요. 아이디는 채팅에 나오지 않아요.</span>
           <button className="btn primary" onClick={() => auth.open('login')}>로그인 / 회원가입</button>
         </div>
-      ) : !h || editing ? (
+      ) : !canWrite ? (
         <HoldingForm code={code} h={h} price={price} onDone={() => setEditing(false)} />
       ) : (
         <>
           <div className="chat-me">
-            <span>나: <b>익명 {live.info.me}</b> · {num(h.qty)}주 · 평균 {num(h.avg_price)}원 ·
-              지금 <b className={tone(myRet)}>{pct(myRet, 1)}</b></span>
-            <SourceBadge source={h.source} />
-            {h.source !== 'kis' && <button className="btn link sm" onClick={() => setEditing(true)}>수정</button>}
+            {h ? (
+              <>
+                <span>나: <b>익명{live.info.me?.slice(0, 4)}</b> · {num(h.qty)}주 · 평균 {num(h.avg_price)}원 ·
+                  지금 <b className={tone(myRet)}>{pct(myRet, 1)}</b></span>
+                <SourceBadge source={h.source} />
+                {h.source !== 'kis' && <button className="btn link sm" onClick={() => setEditing(true)}>수정</button>}
+              </>
+            ) : <span>관리자로 쓰면 <b>운영자</b>로 표시돼요</span>}
           </div>
           <form className="chat-input" onSubmit={submit}>
             <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200}
-              placeholder="다른 주주와 이야기해 보세요 (링크·연락처는 쓸 수 없어요)" />
+              placeholder="채팅을 입력하세요 (링크·연락처는 쓸 수 없어요)" />
             <button className="btn primary" disabled={!live.info.connected}>보내기</button>
           </form>
         </>

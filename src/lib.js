@@ -114,15 +114,30 @@ export function useLiveStock(code, authKey) {
   const [quote, setQuote] = useState(null)
   const [ticks, setTicks] = useState([]) // [{ts, price, volume}] 최대 600개(10분)
   const [messages, setMessages] = useState([])
-  const [info, setInfo] = useState({ viewers: 0, me: null, source: null, connected: false })
+  const [info, setInfo] = useState({ viewers: 0, me: null, source: null, connected: false, demo: false })
   const [error, setError] = useState(null)
+  const [activity, setActivity] = useState(() => Array(60).fill(0)) // 최근 60초, 초마다 글 수
+  const [historyKey, setHistoryKey] = useState(0)
   const wsRef = useRef(null)
+  const arrivals = useRef([])
 
   useEffect(() => {
     let alive = true
-    fetch(`/api/chat/${code}`).then((r) => r.json()).then((d) => alive && setMessages(d.messages)).catch(() => {})
+    fetch(`/api/chat/${code}?limit=120`).then((r) => r.json()).then((d) => alive && setMessages(d.messages)).catch(() => {})
     return () => { alive = false }
-  }, [code])
+  }, [code, historyKey])
+
+  // 채팅 속도: 1초마다 최근 60초를 초 단위로 센다
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now()
+      arrivals.current = arrivals.current.filter((x) => now - x < 60000)
+      const bins = Array(60).fill(0)
+      for (const x of arrivals.current) bins[59 - Math.floor((now - x) / 1000)]++
+      setActivity(bins)
+    }, 1000)
+    return () => clearInterval(t)
+  }, [])
 
   useEffect(() => {
     let ws, retry, closed = false
@@ -137,7 +152,7 @@ export function useLiveStock(code, authKey) {
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data)
         if (m.type === 'hello') {
-          setInfo({ viewers: m.viewers, me: m.me, source: m.source, connected: true })
+          setInfo({ viewers: m.viewers, me: m.me, source: m.source, connected: true, demo: m.demo })
           if (m.quote) setQuote(m.quote)
         } else if (m.type === 'viewers') {
           setInfo((i) => ({ ...i, viewers: m.viewers }))
@@ -145,7 +160,14 @@ export function useLiveStock(code, authKey) {
           setQuote(m)
           setTicks((t) => (t.length && t[t.length - 1].ts === m.ts ? t : [...t.slice(-599), { ts: m.ts, price: m.price, volume: m.volume }]))
         } else if (m.type === 'chat') {
-          setMessages((ms) => [...ms.slice(-199), m])
+          arrivals.current.push(Date.now())
+          setMessages((ms) => [...ms.slice(-299), m])
+        } else if (m.type === 'hide') {
+          setMessages((ms) => ms.filter((x) => x.id !== m.id))
+        } else if (m.type === 'reload') {
+          setHistoryKey((k) => k + 1)
+        } else if (m.type === 'demo') {
+          setInfo((i) => ({ ...i, demo: m.on }))
         } else if (m.type === 'error') {
           setError(m.text)
           setTimeout(() => setError(null), 3500)
@@ -160,5 +182,5 @@ export function useLiveStock(code, authKey) {
     const ws = wsRef.current
     if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'chat', text }))
   }
-  return { quote, ticks, messages, info, error, send }
+  return { quote, ticks, messages, info, error, send, activity }
 }
