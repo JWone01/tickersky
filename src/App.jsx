@@ -256,7 +256,7 @@ function Dashboard({ onStock }) {
   const [days, setDays] = useState(250)
   const hist = useApi(`/api/history?days=${days}`)
   const an = useApi('/api/analogs')
-  const ex = useApi('/api/extras')
+  const ex = usePolling('/api/extras', 60000) // 업종 등락이 장중에 바뀐다
 
   return (
     <Loading state={ov}>
@@ -296,7 +296,7 @@ function Dashboard({ onStock }) {
 
             <MarketCard d={d} live={live} onStock={onStock} />
 
-            {ex.data && <Extras d={ex.data} />}
+            {ex.data && <Extras d={ex.data} live={live} onStock={onStock} />}
 
             <section className="card wide">
               <h2>왜 이런 분위기일까요?</h2>
@@ -425,13 +425,13 @@ function TopNews({ briefing, onStock }) {
   )
 }
 
-function Extras({ d }) {
+function Extras({ d, live, onStock }) {
   if (!d.flows && !d.valuation && !d.sectors && !d.shorting) return null
   return (
     <div className="extras">
       {d.flows && <FlowsCard f={d.flows} />}
       {d.valuation && <ValuationCard v={d.valuation} />}
-      {d.sectors && <SectorsCard rows={d.sectors} />}
+      {d.sectors && <SectorsCard s={d.sectors} live={live} onStock={onStock} />}
       {d.shorting && <ShortingCard s={d.shorting} />}
     </div>
   )
@@ -502,11 +502,14 @@ function ValuationCard({ v }) {
   )
 }
 
-function SectorsCard({ rows }) {
+function SectorsCard({ s, live, onStock }) {
   const [span, setSpan] = useState('chg_1d')
+  const [open, setOpen] = useState(null) // 누른 업종 이름
+  const rows = s.rows
   const sorted = [...rows].filter((r) => r[span] != null).sort((a, b) => b[span] - a[span])
   const max = Math.max(...sorted.map((r) => Math.abs(r[span]))) || 1
   const top = sorted[0], bottom = sorted[sorted.length - 1]
+  const when = span === 'chg_1d' && s.live ? `${stamp(live) || '실시간'} · 구성 종목으로 낸 추정치` : `${mmdd(s.asof)} 마감 · 코스피 업종 지수`
   return (
     <section className="card x2">
       <h2>
@@ -528,7 +531,13 @@ function SectorsCard({ rows }) {
           const v = r[span]
           const a = 0.12 + 0.7 * (Math.abs(v) / max)
           const bg = v === 0 ? 'var(--bg)' : `color-mix(in srgb, ${v > 0 ? 'var(--up)' : 'var(--down)'} ${Math.round(a * 100)}%, transparent)`
-          return (
+          return r.has_members ? (
+            <button key={r.name} className="tile clickable" style={{ background: bg }} onClick={() => setOpen(r.name)}
+              title={`${r.name} 종목 보기`}>
+              <span>{r.name}</span>
+              <b>{pct(v, 1)}</b>
+            </button>
+          ) : (
             <div key={r.name} className="tile" style={{ background: bg }}>
               <span>{r.name}</span>
               <b>{pct(v, 1)}</b>
@@ -536,8 +545,66 @@ function SectorsCard({ rows }) {
           )
         })}
       </div>
-      <small className="muted">코스피 업종 지수 기준</small>
+      <small className="muted">{when}{rows.some((r) => r.has_members) && ' · 업종을 누르면 종목을 볼 수 있어요'}</small>
+      {open && <SectorModal name={open} when={stamp(live)} names={sorted.filter((r) => r.has_members).map((r) => r.name)}
+        onClose={() => setOpen(null)} onStock={(c) => { setOpen(null); onStock(c) }} />}
     </section>
+  )
+}
+
+const SECTOR_SORT = [['marcap', '시가총액'], ['up', '많이 오른'], ['down', '많이 내린'], ['amount', '거래대금']]
+
+/** 업종 구성 종목 (지금 시세). 위쪽에서 다른 업종으로 바로 바꿀 수 있다 */
+function SectorModal({ name: n0, names, when, onClose, onStock }) {
+  const [name, setName] = useState(n0)
+  const [sort, setSort] = useState('marcap')
+  const res = useApi(`/api/sectors/${encodeURIComponent(name)}`)
+  const d = res.data
+  const rows = d ? [...d.rows].sort((a, b) => ({
+    marcap: b.marcap - a.marcap, amount: b.amount - a.amount,
+    up: b.change_pct - a.change_pct, down: a.change_pct - b.change_pct,
+  })[sort]) : []
+  return (
+    <Modal title="업종별 종목" onClose={onClose} wide>
+      <div className="movers-bar">
+        <select value={name} onChange={(e) => setName(e.target.value)} aria-label="업종">
+          {names.map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+        {d?.live && when && <span className={`live ${when.startsWith('실시간') ? 'on' : ''}`}><i />{when}</span>}
+        <span className="seg">
+          {SECTOR_SORT.map(([k, l]) => (
+            <button key={k} className={sort === k ? 'on' : ''} onClick={() => setSort(k)}>{l}</button>
+          ))}
+        </span>
+      </div>
+      {d && (
+        <p className="note">
+          {d.rows.length}종목 중 <b className="up">{d.up}개 오름</b> · {d.flat}개 보합 · <b className="down">{d.down}개 내림</b>
+        </p>
+      )}
+      <Loading state={res}>
+        {() => (
+          <div className="movers-list scroll">
+            <table className="tbl list">
+              <thead><tr><th>#</th><th>종목명</th><th>현재가</th><th>등락률</th><th>시가총액</th></tr></thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={r.code} onClick={() => onStock(r.code)} title="종목 화면으로">
+                    <td className="muted">{i + 1}</td>
+                    <td><b>{r.name}</b></td>
+                    <td>{num(r.close)}</td>
+                    <td className={tone(r.change_pct)}>{pct(r.change_pct)}</td>
+                    <td>{eokFmt(r.marcap)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!rows.length && <div className="state">해당하는 종목이 없어요.</div>}
+          </div>
+        )}
+      </Loading>
+      <p className="note">코스피 업종 지수에 들어 있는 종목이에요(우선주 제외). 종목을 누르면 차트로 가요.</p>
+    </Modal>
   )
 }
 

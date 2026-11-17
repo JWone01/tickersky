@@ -32,7 +32,12 @@ const nf0 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
 const nf2 = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export const num = (v, d = 0) => (v == null ? '–' : d ? nf2.format(v) : nf0.format(v))
-export const pct = (v, d = 2) => (v == null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`)
+// 반올림해서 0이 되면 부호를 떼어 '-0.0%'가 나오지 않게 한다
+export const pct = (v, d = 2) => {
+  if (v == null) return '–'
+  const x = Number(v.toFixed(d)) || 0
+  return `${x > 0 ? '+' : ''}${x.toFixed(d)}%`
+}
 export const tone = (v) => (v == null || v === 0 ? 'flat' : v > 0 ? 'up' : 'down')
 
 export const BANDS = [

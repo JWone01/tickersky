@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 
-from . import collect, dividend, engine as E, movers, news, pipeline, realtime
+from . import collect, dividend, engine as E, movers, news, pipeline, realtime, sectors
 from .community import hub, router as community_router
 from .db import engine as db
 from .env import load_env
@@ -67,6 +67,8 @@ S = State()
 S.load()
 # 배당 빠른 순 정렬을 위해 대상 종목의 배당 일정을 뒤에서 미리 채운다 (DB에 있으면 바로 끝남)
 threading.Thread(target=dividend.warm, args=(list(S.signals.index),), daemon=True).start()
+# '어떤 업종이 올랐나'를 눌렀을 때 보여줄 업종 구성 종목
+threading.Thread(target=sectors.load, args=(S.idx.index[-1].strftime("%Y-%m-%d"),), daemon=True).start()
 
 
 def live_listing():
@@ -256,11 +258,44 @@ def _valuation_view():
 
 
 def _sectors_view():
+    """업종 등락. 오늘 값은 장중이면 구성 종목으로 낸 실시간 추정, 아니면 KRX 업종 지수 마감 값."""
     s = S.sectors
     if s is None or not len(s):
         return None
-    s = s.sort_values("chg_1d", ascending=False)
-    return [{"name": x.name, "chg_1d": r(x.chg_1d), "chg_1w": r(x.chg_1w)} for x in s.itertuples()]
+    live = {}
+    try:
+        # 오늘 마감 업종 지수가 이미 있으면(장 마감 후 새로고침) 추정치 대신 그것을 쓴다
+        lst = live_listing()
+        fresh = S.idx.index[-1].strftime("%Y-%m-%d") >= _live_day()
+        live = sectors.live_changes(lst) if S.listing_src == "live" and not fresh else {}
+    except Exception:
+        pass
+    rows = []
+    for x in s.itertuples():
+        lv = live.get(x.name)
+        rows.append({"name": x.name, "chg_1d": r(lv if lv is not None else x.chg_1d),
+                     "chg_1w": r(x.chg_1w), "has_members": bool(sectors.members(x.name))})
+    rows.sort(key=lambda x: x["chg_1d"] if x["chg_1d"] is not None else -999, reverse=True)
+    return {"rows": rows, "live": bool(live), "time": S.listing_time if live else None,
+            "asof": S.idx.index[-1].strftime("%Y-%m-%d")}
+
+
+@app.get("/api/sectors/{name}")
+def sector_stocks(name: str):
+    """업종 구성 종목의 지금 시세 (시가총액 큰 순)."""
+    codes = sectors.members(name)
+    if not codes:
+        raise HTTPException(503, "업종 구성 종목을 아직 불러오지 못했어요" if sectors.state["loading"]
+                            else "업종 구성 종목 정보가 없어요 (KRX 계정이 필요해요)")
+    lst = live_listing()
+    df = lst[lst["code"].isin(codes)].sort_values("marcap", ascending=False)
+    rows = [{"code": x.code, "name": x.name, "market": x.market, "close": r(x.close, 0),
+             "change_pct": r(x.change_pct), "amount": r(x.amount / 1e8, 0), "marcap": r(x.marcap / 1e8, 0)}
+            for x in df.itertuples()]
+    up = sum(1 for x in rows if (x["change_pct"] or 0) > 0)
+    down = sum(1 for x in rows if (x["change_pct"] or 0) < 0)
+    return {"name": name, "rows": rows, "up": up, "down": down, "flat": len(rows) - up - down,
+            "live": S.listing_src == "live", "time": S.listing_time, "members_date": sectors.state["date"]}
 
 
 def _shorting_view():
