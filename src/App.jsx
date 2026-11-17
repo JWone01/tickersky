@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { AnalogChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGauge } from './charts.jsx'
 import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
@@ -56,12 +56,35 @@ const PLAIN = {
   },
 }
 
+// 주소: #dash · #stocks/005930 · #backtest — 종목마다 주소가 있어 링크로 나누고 뒤로가기가 된다
+const parseHash = () => {
+  const [t, c] = decodeURIComponent(location.hash.slice(1)).split('/')
+  return { tab: TABS.some((x) => x.key === t) ? t : 'dash', code: /^[0-9A-Z]{6}$/.test(c ?? '') ? c : null }
+}
+
 export default function App() {
-  const [tab, setTab] = useState(() => (TABS.some((t) => t.key === location.hash.slice(1)) ? location.hash.slice(1) : 'dash'))
-  const [code, setCode] = useState(null)
+  const [route, setRoute] = useState(() => ({ ...parseHash(), last: parseHash().code }))
   const [reload, setReload] = useState(0)
 
-  useEffect(() => { location.hash = tab }, [tab])
+  useEffect(() => {
+    const on = () => setRoute((r) => { const p = parseHash(); return { ...p, last: p.code ?? r.last } })
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [])
+
+  // replace: 목록이 첫 종목을 자동으로 고를 때처럼 뒤로가기 기록을 남기지 않을 때
+  const go = useCallback((tab, code = null, replace = false) => {
+    const h = `#${tab}${code ? `/${code}` : ''}`
+    if (location.hash === h) return
+    if (replace) {
+      history.replaceState(null, '', h)
+      setRoute((r) => ({ tab, code, last: code ?? r.last }))
+    } else location.hash = h
+  }, [])
+  const openStock = useCallback((c) => go('stocks', c), [go])
+  const setStock = useCallback((c, replace) => go('stocks', c, replace), [go])
+  const tab = route.tab
+  const code = tab === 'stocks' ? route.code ?? route.last : null
 
   return (
     <AuthProvider>
@@ -76,17 +99,19 @@ export default function App() {
         </div>
         <nav className="tabs">
           {TABS.map((t) => (
-            <button key={t.key} className={tab === t.key ? 'on' : ''} onClick={() => setTab(t.key)}>{t.label}</button>
+            <button key={t.key} className={tab === t.key ? 'on' : ''}
+              onClick={() => go(t.key, t.key === 'stocks' ? route.last : null)}>{t.label}</button>
           ))}
         </nav>
+        <GlobalSearch onPick={openStock} />
         <Refresh onDone={() => setReload((n) => n + 1)} />
         <AccountButton />
       </header>
-      <IndexStrip key={`s${reload}`} onHome={() => setTab('dash')} />
+      <IndexStrip key={`s${reload}`} onHome={() => go('dash')} />
 
       <main key={reload}>
-        {tab === 'dash' && <Dashboard onStock={(c) => { setCode(c); setTab('stocks') }} />}
-        {tab === 'stocks' && <Stocks code={code} setCode={setCode} />}
+        {tab === 'dash' && <Dashboard onStock={openStock} />}
+        {tab === 'stocks' && <Stocks code={code} setCode={setStock} />}
         {tab === 'backtest' && <Backtest />}
       </main>
 
@@ -136,6 +161,58 @@ const arrow = (v) => (v > 0 ? '▲' : v < 0 ? '▼' : '')
 // 시각 표기는 화면 전체에서 두 가지로만: 장중 '실시간 15:08' · 장 끝난 뒤 '11.17 마감'
 const mmdd = (iso) => `${iso.slice(5, 7)}.${iso.slice(8, 10)}`
 const stamp = (live) => (live ? (live.open ? `실시간 ${live.time.slice(0, 5)}` : `${mmdd(live.date)} 마감`) : '')
+
+/** 헤더 공통 검색: 어느 화면에서나 종목 이름·코드로 바로 들어간다 */
+function GlobalSearch({ onPick }) {
+  const [q, setQ] = useState('')
+  const [res, setRes] = useState({ q: '', rows: [] })
+  const [open, setOpen] = useState(false)
+  const [sel, setSel] = useState(0)
+  const box = useRef(null)
+  const query = q.trim()
+  useEffect(() => {
+    if (!query) return
+    let alive = true
+    const t = setTimeout(() => {
+      fetch(`/api/board?q=${encodeURIComponent(query)}&sort=marcap&limit=8`).then((r) => r.json())
+        .then((d) => { if (alive) { setRes({ q: query, rows: d.rows ?? [] }); setSel(0) } }).catch(() => {})
+    }, 180)
+    return () => { alive = false; clearTimeout(t) }
+  }, [query])
+  useEffect(() => {
+    const out = (e) => box.current && !box.current.contains(e.target) && setOpen(false)
+    addEventListener('pointerdown', out)
+    return () => removeEventListener('pointerdown', out)
+  }, [])
+  const rows = query && res.q === query ? res.rows : []
+  const pick = (r) => { onPick(r.code); setQ(''); setOpen(false) }
+  const key = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => Math.min(i + 1, rows.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter' && rows[sel]) pick(rows[sel])
+    else if (e.key === 'Escape') { setOpen(false); e.target.blur() }
+  }
+  return (
+    <div className="gsearch" ref={box}>
+      <input type="search" placeholder="종목 이름·코드 검색" value={q} aria-label="종목 검색"
+        onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onKeyDown={key} />
+      {open && query && (
+        <ul className="gsearch-list" role="listbox">
+          {rows.map((r, i) => (
+            <li key={r.code} role="option" aria-selected={i === sel} className={i === sel ? 'on' : ''}
+              onPointerDown={(e) => { e.preventDefault(); pick(r) }} onMouseEnter={() => setSel(i)}>
+              <b>{r.name}</b>
+              <small className="muted">{r.code} · {r.market === 'KOSPI' ? '코스피' : '코스닥'}</small>
+              <span className="gs-price">{num(r.close)}</span>
+              <span className={tone(r.change_pct)}>{pct(r.change_pct)}</span>
+            </li>
+          ))}
+          {res.q === query && !rows.length && <li className="muted empty">찾는 종목이 없어요</li>}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 function Refresh({ onDone }) {
   const { data } = useApi('/api/status')
@@ -846,11 +923,17 @@ const SIDE_TABS = [['list', '종목 찾기'], ['chat', '실시간 채팅'], ['ne
 function Stocks({ code, setCode }) {
   const auth = useAuth()
   const [side, setSide] = useState('list') // 오른쪽 패널: 종목 찾기 · 실시간 채팅 · 뉴스·공시
-  const [open, setOpen] = useState(false) // 휴대폰: 상세 화면 열림 여부
+  const [open, setOpen] = useState(() => Boolean(code)) // 휴대폰: 상세 화면 열림 여부 (주소로 바로 들어오면 상세부터)
   // 시세와 채팅은 한 연결로 받아 왼쪽 차트와 오른쪽 채팅이 같이 쓴다
   const live = useLiveStock(code, auth.user?.username ?? '')
   const [name, setName] = useState('')
 
+  // 다른 종목으로 바뀌면(검색·뉴스·뒤로가기) 휴대폰에서도 상세를 연다
+  const [prev, setPrev] = useState(code)
+  if (prev !== code) {
+    setPrev(code)
+    if (prev) setOpen(true)
+  }
   const pick = (c) => { setCode(c); setOpen(true) }
   const showSide = (t) => { setSide(t); setOpen(false) }
 
@@ -902,7 +985,7 @@ function StockList({ code, setCode, pick, quote }) {
   }, [warming, tick])
   const rows = list.data?.rows
   useEffect(() => {
-    if (!code && rows?.length) setCode(rows[0].code)
+    if (!code && rows?.length) setCode(rows[0].code, true)
   }, [code, rows, setCode])
 
   const third = {

@@ -674,4 +674,27 @@ button.fcard:hover { transform: translateY(-2px); }
   .top .tabs { order: 3; flex: 1 0 100%; }
   .top .tabs button { flex: 1; }
   .top .refresh { margin-left: auto; }
+  .top .gsearch { order: 4; flex: 1 0 100%; }
+  .top .gsearch input { width: 100%; }
 }
+
+/* 헤더 공통 검색 */
+.gsearch { position: relative; }
+.gsearch input {
+  width: 210px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px;
+}
+.gsearch input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.gsearch-list {
+  position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 100%; width: 320px; max-width: calc(100vw - 32px);
+  list-style: none; margin: 0; padding: 4px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.gsearch-list li {
+  display: grid; grid-template-columns: 1fr auto auto; grid-template-rows: auto auto; column-gap: 10px;
+  padding: 7px 9px; border-radius: 7px; cursor: pointer; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.gsearch-list li small { grid-column: 1; grid-row: 2; font-size: 11px; }
+.gsearch-list li .gs-price, .gsearch-list li > span:last-child { grid-row: 1 / span 2; align-self: center; text-align: right; }
+.gsearch-list li.on { background: var(--bg); }
+.gsearch-list li.empty { display: block; cursor: default; }
