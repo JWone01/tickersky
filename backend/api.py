@@ -17,7 +17,7 @@ from .db import engine as db
 from .env import load_env
 
 load_env()
-app = FastAPI(title="K-Sentiment API")
+app = FastAPI(title="주식날씨 API")
 app.include_router(community_router)
 app.include_router(board.router)
 SIGNAL_KEYS = [s[0] for s in E.SIGNALS]
