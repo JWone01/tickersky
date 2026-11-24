@@ -866,3 +866,15 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .frontier .mel { fill: var(--up); font-size: 12px; font-weight: 700; }
 .frontier figcaption { font-size: 11px; margin-top: 4px; }
 .frontier .stl, .frontier .lab, .frontier .mel { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+
+/* AI 브리핑 · 뉴스 감성 */
+.ai-brief ol { list-style: none; margin: 0; padding: 0; counter-reset: a; }
+.ai-brief li { counter-increment: a; position: relative; padding: 0 0 10px 30px; }
+.ai-brief li::before { content: counter(a); position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.ai-brief li > p { margin: 0 0 4px; font-weight: 600; line-height: 1.5; }
+.ai-src { display: flex; flex-wrap: wrap; gap: 4px; }
+.ai-src button { border: 1px solid var(--line); background: var(--bg); color: var(--muted); border-radius: 999px; padding: 1px 8px; font-size: 11px; cursor: pointer; }
+.ai-src button.on, .ai-src button:hover { color: var(--text); border-color: var(--accent); }
+.ai-fact { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.ai-tag { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; }

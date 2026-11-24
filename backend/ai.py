@@ -1,0 +1,285 @@
+"""AI 기능 (Claude API). 규칙으로 못 하는 일만 맡긴다 — 뉴스 문장 읽기, 숫자를 쉬운 말로 풀기.
+
+원칙 (docs/PRD.md "AI 사용 원칙")
+- 점수·검증·위험도·등급은 계산식으로 한다. AI는 그 숫자를 바꾸지 않는다.
+- AI는 사고팔라고 말하지 않는다. 프롬프트로 막고, 결과에 금지 표현이 있으면 그 문장을 버린다.
+- 브리핑의 문장마다 근거 숫자(fact id)를 붙이고, 없는 id를 댄 문장은 버린다.
+- 뉴스 감성 지표는 기존 검증 틀을 통과할 때만 점수에 넣는다(validate_sentiment).
+
+키: .env 의 ANTHROPIC_API_KEY. 없으면 enabled()가 False이고 화면은 AI 칸을 숨긴다.
+
+    .venv/bin/python -m backend.ai sentiment-backfill --days 60 --stocks 10   # 지난 뉴스 감성 채우기 (비용 안내 후 실행)
+    .venv/bin/python -m backend.ai validate                                    # 뉴스 감성 지표 검증
+"""
+import json
+import os
+import re
+import sys
+import threading
+import time
+from datetime import datetime
+
+import pandas as pd
+from sqlalchemy import text
+
+from .db import engine as db
+from .env import load_env
+
+load_env()
+MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
+SENTIMENT_MODEL = os.environ.get("AI_SENTIMENT_MODEL", MODEL)  # 많이 돌리므로 claude-haiku-5-5로 바꿀 수 있다
+BRIEF_TTL = 600  # 브리핑은 10분 보관
+# 사고팔라는 말, 목표가, 단정적인 예측. 들어간 문장은 버린다.
+BANNED = re.compile(r"매수|매도|사세요|파세요|사라|팔아라|팔아야|사야|담으세요|추천|목표\s*가|목표주가|비중\s*(확대|축소)|"
+                    r"오를\s*것|내릴\s*것|오를\s*겁|떨어질\s*것|반드시|확실히")
+
+
+def banned(sentence):
+    """사고팔라는 말이 들어 있나. '순매수·순매도'(누가 얼마 샀나)는 사실 전달이라 허용한다."""
+    return bool(BANNED.search(re.sub(r"순매[수도]", "", sentence)))
+
+
+def enabled():
+    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+_client = None
+
+
+def client():
+    global _client
+    if _client is None:
+        import anthropic
+        _client = anthropic.Anthropic()
+    return _client
+
+
+def _ask(system, user, schema, model=MODEL, max_tokens=4000, effort="low"):
+    """구조화된 JSON 한 번 받기. 안전 분류기가 거절하면 서버가 다른 모델로 다시 돌린다(fallbacks)."""
+    res = client().beta.messages.create(
+        model=model, max_tokens=max_tokens, system=system,
+        messages=[{"role": "user", "content": user}],
+        output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
+        betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+    )
+    if res.stop_reason == "refusal":
+        raise RuntimeError("AI가 이 요청에 답하지 않았어요")
+    if res.stop_reason == "max_tokens":
+        raise RuntimeError("AI 답이 길어 잘렸어요")
+    body = next(b.text for b in res.content if b.type == "text")
+    return json.loads(body), res.usage
+
+
+# ---------------------------------------------------------------- 사용량 기록
+
+def _log_usage(kind, usage, model):
+    try:
+        with db.begin() as c:
+            c.execute(text("create table if not exists ai_usage (at float, kind text, model text, input int, output int)"))
+            c.execute(text("insert into ai_usage values (:a, :k, :m, :i, :o)"),
+                      {"a": time.time(), "k": kind, "m": model, "i": usage.input_tokens, "o": usage.output_tokens})
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- 시장 브리핑
+
+BRIEF_SYSTEM = """당신은 한국 주식시장 데이터를 쉬운 말로 풀어 주는 해설자입니다. 독자는 일하는 틈틈이 시장을 확인하는 직장인 개인 투자자입니다.
+
+규칙
+- 주어진 facts의 숫자만 근거로 씁니다. facts에 없는 숫자·사실·전망은 쓰지 않습니다.
+- 문장마다 근거로 쓴 fact의 id를 sources에 적습니다.
+- 사고팔라는 말, 추천, 목표 주가, "오를 것/내릴 것" 같은 예측은 절대 쓰지 않습니다. 지금 상태와 그 이유만 설명합니다.
+- 해요체, 한 문장 60자 안팎, 전문 용어는 쉬운 말로 바꿉니다(예: 변동성 → 출렁임).
+- 정확히 3문장: ① 지금 분위기와 가장 큰 이유 ② 돈의 흐름(외국인·기관·개인, 환율, 업종) ③ 많이 본 뉴스에서 눈에 띄는 흐름."""
+
+BRIEF_SCHEMA = {
+    "type": "object",
+    "properties": {"sentences": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"text": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}}},
+        "required": ["text", "sources"], "additionalProperties": False}}},
+    "required": ["sentences"], "additionalProperties": False,
+}
+_brief = {"at": 0.0, "data": None, "lock": threading.Lock()}
+
+
+def briefing(facts):
+    """facts: [{id, label, value}] → {sentences:[{text, sources:[{id,label,value}]}], model, at}. 10분 보관."""
+    with _brief["lock"]:
+        if _brief["data"] and time.time() - _brief["at"] < BRIEF_TTL:
+            return _brief["data"]
+        by_id = {f["id"]: f for f in facts}
+        out, usage = _ask(BRIEF_SYSTEM, "facts:\n" + json.dumps(facts, ensure_ascii=False), BRIEF_SCHEMA)
+        _log_usage("briefing", usage, MODEL)
+        keep = []
+        for s in out["sentences"][:3]:
+            src = [by_id[i] for i in s["sources"] if i in by_id]
+            if not src or banned(s["text"]):
+                continue  # 근거 없는 문장, 금지 표현이 있는 문장은 버린다
+            keep.append({"text": s["text"].strip(), "sources": src})
+        data = {"sentences": keep, "model": MODEL, "at": datetime.now().strftime("%H:%M"),
+                "dropped": len(out["sentences"][:3]) - len(keep)}
+        _brief.update(at=time.time(), data=data)
+        return data
+
+
+# ---------------------------------------------------------------- 뉴스 감성
+
+SENT_SYSTEM = """한국 주식 뉴스 제목을 읽고, 그 뉴스가 주식시장 투자 심리에 주는 방향을 매깁니다.
+score: -2 매우 부정(급락·위기·대규모 손실), -1 부정, 0 중립·사실 전달, 1 긍정, 2 매우 긍정(급등·대형 호재).
+제목에 드러난 내용만 보고 판단합니다. 광고·홍보성 제목은 0입니다. 모든 id에 답합니다."""
+
+SENT_SCHEMA = {
+    "type": "object",
+    "properties": {"items": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "score": {"type": "integer", "enum": [-2, -1, 0, 1, 2]}},
+        "required": ["id", "score"], "additionalProperties": False}}},
+    "required": ["items"], "additionalProperties": False,
+}
+SENT_TABLE = "news_sentiment"
+
+
+def _ensure_table():
+    with db.begin() as c:
+        c.execute(text(f"create table if not exists {SENT_TABLE} (id text primary key, day text, time text, "
+                       "code text, title text, score int, model text)"))
+
+
+def _known(ids):
+    _ensure_table()
+    if not ids:
+        return set()
+    with db.connect() as c:
+        rows = c.execute(text(f"select id from {SENT_TABLE}"))
+        have = {r[0] for r in rows}
+    return have & set(ids)
+
+
+def classify(items, batch=60):
+    """items: [{id, title, time('YYYY-MM-DD HH:MM'), code}] 중 아직 안 매긴 것만 매겨 저장. 매긴 개수를 돌려준다."""
+    todo = [x for x in items if x["id"] not in _known([x["id"] for x in items])]
+    done = 0
+    for i in range(0, len(todo), batch):
+        part = todo[i:i + batch]
+        lines = "\n".join(f'{x["id"]}\t{x["title"]}' for x in part)
+        out, usage = _ask(SENT_SYSTEM, "id\t제목\n" + lines, SENT_SCHEMA, model=SENTIMENT_MODEL, max_tokens=6000)
+        _log_usage("sentiment", usage, SENTIMENT_MODEL)
+        score = {o["id"]: o["score"] for o in out["items"]}
+        rows = [{"id": x["id"], "day": (x.get("time") or "")[:10], "time": x.get("time"), "code": x.get("code"),
+                 "title": x["title"], "score": score[x["id"]], "model": SENTIMENT_MODEL}
+                for x in part if x["id"] in score]
+        with db.begin() as c:
+            for r in rows:
+                c.execute(text(f"insert or ignore into {SENT_TABLE} values (:id, :day, :time, :code, :title, :score, :model)"), r)
+        done += len(rows)
+    return done
+
+
+def scores_for(ids):
+    """이미 매긴 뉴스의 점수 {id: score}. 화면의 호재·악재 표시용 (네트워크 없음)."""
+    if not ids:
+        return {}
+    _ensure_table()
+    with db.connect() as c:
+        q = text(f"select id, score from {SENT_TABLE} where id in ({','.join(':i%d' % k for k in range(len(ids)))})")
+        return dict(c.execute(q, {f"i{k}": v for k, v in enumerate(ids)}).all())
+
+
+def daily():
+    """날짜별 뉴스 감성: 평균 점수(-2~2)와 건수."""
+    _ensure_table()
+    df = pd.read_sql(text(f"select day, score from {SENT_TABLE} where day != ''"), db)
+    if df.empty:
+        return pd.DataFrame(columns=["mean", "n"])
+    g = df.groupby("day")["score"].agg(["mean", "count"]).rename(columns={"count": "n"})
+    g.index = pd.to_datetime(g.index)
+    return g.sort_index()
+
+
+def validate_sentiment(min_news=20):
+    """뉴스 감성 지표 검증. 기존 검증 틀과 같은 질문을 한다:
+    ① 같은 날 코스피 등락과 같은 방향인가(순위 상관) ② 52주 고점 대비 낙폭과 같은 방향인가
+    ③ 지금 점수(5개)에 9번째처럼 더하면 낙폭 상관이 좋아지는가. 하루 뉴스가 min_news건보다 적은 날은 뺀다."""
+    from . import engine as E
+    d = daily()
+    d = d[d["n"] >= min_news]
+    m = pd.read_sql("select date, kospi_close from market_daily", db, parse_dates=["date"]).set_index("date")["kospi_close"]
+    v1 = pd.read_sql("select date, score from index_daily", db, parse_dates=["date"]).set_index("date")["score"]
+    common = d.index.intersection(m.index).intersection(v1.index)
+    if len(common) < 20:
+        return {"ok": False, "days": int(len(common)), "why": "검증하려면 뉴스가 쌓인 거래일이 20일 이상 필요해요"}
+    ret = m.pct_change().reindex(common)
+    dd = (m / m.rolling(252, min_periods=60).max() - 1).reindex(common)
+    s = d["mean"].reindex(common)
+    # 감성을 0~100으로(해당 기간 안의 백분위) 바꿔 지금 점수와 섞어 본다: (5×지금 + 1×감성) ÷ 6
+    s100 = s.rank(pct=True) * 100
+    mixed = (v1.reindex(common) * 5 + s100) / 6
+    return {
+        "ok": True, "days": int(len(common)), "period": [common[0].strftime("%Y-%m-%d"), common[-1].strftime("%Y-%m-%d")],
+        "news": int(d.loc[common, "n"].sum()),
+        "corr_same_day_return": round(E._spearman(s, ret), 3),
+        "corr_drawdown": round(E._spearman(s, dd), 3),
+        "v1_corr_drawdown": round(E._spearman(v1.reindex(common), dd), 3),
+        "mixed_corr_drawdown": round(E._spearman(mixed, dd), 3),
+    }
+
+
+# ---------------------------------------------------------------- 뉴스 모으기
+
+def collect(codes, pages=1, news_mod=None):
+    """많이 본 뉴스 + 종목 뉴스 제목을 모아 아직 안 매긴 것만 매긴다."""
+    from . import news as N
+    items = []
+    try:
+        for x in N._get("/news/list", category="ranknews", pageSize=30, page=1):
+            dt = N._ts(x.get("dt"))
+            items.append({"id": f"r{x.get('oid')}-{x.get('aid')}", "title": x.get("tit", ""), "time": dt, "code": None})
+    except Exception:
+        pass
+    for c in codes:
+        for page in range(1, pages + 1):
+            try:
+                groups = N._get(f"/news/stock/{c}", pageSize=20, page=page)
+            except Exception:
+                break
+            for g in groups:
+                for x in g.get("items", []):
+                    items.append({"id": f"r{x['officeId']}-{x['articleId']}", "title": x.get("titleFull") or x.get("title") or "",
+                                  "time": N._ts(x.get("datetime")), "code": c})
+    seen, uniq = set(), []
+    for x in items:
+        if x["id"] not in seen and x["title"]:
+            seen.add(x["id"])
+            uniq.append(x)
+    return classify(uniq), len(uniq)
+
+
+def run_collector(codes_fn, every=1800):
+    """서버 안에서 30분마다 뉴스 감성을 채운다 (키가 있을 때만)."""
+    while True:
+        if enabled():
+            try:
+                collect(codes_fn()[:20])
+            except Exception as e:
+                print(f"뉴스 감성 수집 실패: {e}", flush=True)
+        time.sleep(every)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if not enabled():
+        sys.exit("ANTHROPIC_API_KEY가 .env에 없어요")
+    if args and args[0] == "sentiment-backfill":
+        days = int(args[args.index("--days") + 1]) if "--days" in args else 60
+        n = int(args[args.index("--stocks") + 1]) if "--stocks" in args else 10
+        codes = pd.read_sql("select code from stocks order by marcap desc", db)["code"].head(n).tolist()
+        pages = max(1, days // 3)  # 대형주는 하루 뉴스가 수십 건이라 한 쪽(20건)이 약 1/3일. 대략치
+        t = time.time()
+        done, total = collect(codes, pages=pages)
+        print(f"뉴스 {total}건 중 새로 매김 {done}건, {time.time() - t:.0f}초")
+    elif args and args[0] == "validate":
+        print(json.dumps(validate_sentiment(), ensure_ascii=False, indent=1))
+    else:
+        print(__doc__)

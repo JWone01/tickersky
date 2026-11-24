@@ -450,20 +450,25 @@ const won = (eok) => {
 const WHO = { foreign: '외국인', inst: '기관', indiv: '개인' }
 
 /** 많이 본 뉴스 순위 (네이버 증권 조회수 순) + 오늘의 한 줄 요약 */
+const SENT = { 2: ['매우 긍정', 'up'], 1: ['긍정', 'up'], '-1': ['부정', 'down'], '-2': ['매우 부정', 'down'] }
+
 function TopNews({ briefing, onStock }) {
-  const [view, setView] = useState('rank')
+  const aiOn = useApi('/api/ai/status').data?.enabled
+  const [pick, setPick] = useState(null)
+  const view = pick ?? (aiOn ? 'ai' : 'rank') // AI 키가 있으면 AI 브리핑을 먼저
   const news = usePolling('/api/news/rank?size=15', 120000)
+  const title = { ai: 'AI 시장 브리핑', rank: '지금 많이 본 뉴스', brief: '오늘의 한 줄 요약' }[view]
+  const tabs = [...(aiOn ? [['ai', 'AI 브리핑']] : []), ['rank', '많이 본 뉴스'], ['brief', '한 줄 요약']]
   return (
     <section className="card top-news">
       <h2>
-        {view === 'rank' ? '지금 많이 본 뉴스' : '오늘의 한 줄 요약'}
+        {title}
         {view === 'rank' && news.data && <small>{news.data.updated} 기준 · 조회수 순</small>}
         <span className="seg">
-          <button className={view === 'rank' ? 'on' : ''} onClick={() => setView('rank')}>많이 본 뉴스</button>
-          <button className={view === 'brief' ? 'on' : ''} onClick={() => setView('brief')}>한 줄 요약</button>
+          {tabs.map(([v, l]) => <button key={v} className={view === v ? 'on' : ''} onClick={() => setPick(v)}>{l}</button>)}
         </span>
       </h2>
-      {view === 'brief'
+      {view === 'ai' ? <AiBrief /> : view === 'brief'
         ? <ul className="brief">{briefing.map((l) => <li key={l}>{l}</li>)}</ul>
         : (
           <Loading state={news}>
@@ -480,6 +485,7 @@ function TopNews({ briefing, onStock }) {
                             {r.name} <em className={tone(r.change_pct)}>{pct(r.change_pct, 1)}</em>
                           </button>
                         ))}
+                        {SENT[it.sentiment] && <span className={`ai-tag ${SENT[it.sentiment][1]}`} title="AI가 제목으로 매긴 시장 심리 방향">AI {SENT[it.sentiment][0]}</span>}
                         <span>{it.office}</span><time>{ago(it.time)}</time>
                       </div>
                     </div>
@@ -490,6 +496,36 @@ function TopNews({ briefing, onStock }) {
           </Loading>
         )}
     </section>
+  )
+}
+
+/** AI 시장 브리핑: 문장마다 근거 숫자를 칩으로. 근거 없는 문장·사고팔라는 표현은 서버에서 버린다 */
+function AiBrief() {
+  const b = usePolling('/api/ai/briefing', 600000)
+  const [open, setOpen] = useState(null)
+  return (
+    <Loading state={b}>
+      {(d) => (
+        <div className="ai-brief">
+          <ol>
+            {d.sentences.map((s, i) => (
+              <li key={s.text}>
+                <p>{s.text}</p>
+                <div className="ai-src">
+                  {s.sources.map((f) => (
+                    <button key={f.id} className={open === `${i}${f.id}` ? 'on' : ''} onClick={() => setOpen(open === `${i}${f.id}` ? null : `${i}${f.id}`)}>
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                {s.sources.map((f) => open === `${i}${f.id}` && <p key={f.id} className="ai-fact">{f.label}: <b>{f.value}</b></p>)}
+              </li>
+            ))}
+          </ol>
+          <p className="note">{d.at} · Claude가 이 사이트의 숫자만 근거로 쓴 해설이에요. 칩을 누르면 근거 숫자가 보여요. 사고팔라는 권유가 아니에요.</p>
+        </div>
+      )}
+    </Loading>
   )
 }
 

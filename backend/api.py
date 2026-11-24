@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from fastapi import Cookie, FastAPI, HTTPException
 
-from . import board, collect, dividend, engine as E, fx, movers, news, pipeline, portfolio, realtime, sectors
+from . import ai, board, collect, dividend, engine as E, fx, movers, news, pipeline, portfolio, realtime, sectors
 from .community import _holdings_of, _require_admin, hub, router as community_router, user_from_token
 from .db import engine as db
 from .env import load_env
@@ -619,9 +619,18 @@ def intraday(code: str, days: int = 5):
 def news_rank(size: int = 20):
     """많이 본 뉴스 순위 + 제목에 나온 종목의 오늘 등락률."""
     try:
-        return {"items": news.rank_news(live_listing(), min(size, 30)), "updated": time.strftime("%H:%M")}
+        items = news.rank_news(live_listing(), min(size, 30))
     except Exception as e:
         raise HTTPException(503, f"뉴스를 불러오지 못했어요 ({e})")
+    # AI가 이미 매긴 뉴스면 호재·악재 점수(−2~2)를 붙인다 (여기서는 AI를 새로 부르지 않는다)
+    ids = {it["url"]: "r" + "-".join(it["url"].rstrip("/").split("/")[-2:]) for it in items}
+    try:
+        sc = ai.scores_for(list(ids.values()))
+    except Exception:
+        sc = {}
+    for it in items:
+        it["sentiment"] = sc.get(ids[it["url"]])
+    return {"items": items, "updated": time.strftime("%H:%M")}
 
 
 def _name_of(code):
@@ -833,6 +842,84 @@ def my_risk(ks_session: str | None = Cookie(None)):
         warnings.append(f"안정형으로 고르셨는데, 내 주식은 시장보다 {m['beta']:.1f}배 크게 움직여 왔어요(베타).")
     return {**out, "count": len(hs), "sectors": secs, "level": level, "message": message, "warnings": warnings,
             "portfolio": pf}
+
+
+# ---------------------------------------------------------------- AI (Claude)
+# 원칙: 숫자는 계산식이, AI는 그 숫자를 쉬운 말로 푸는 일과 뉴스 문장 읽기만 한다. 사고팔라는 말은 하지 않는다.
+
+def _ai_facts():
+    """브리핑의 근거가 되는 숫자들. AI는 이 목록에 있는 숫자만 쓸 수 있고, 문장마다 id를 단다."""
+    ov = overview()
+    lv = _live["data"] or {}
+    f = [{"id": "score", "label": "시장 분위기 점수", "value": f"{lv.get('score', ov['score'])}점 ({lv.get('band', ov['band'])}), 어제보다 {ov['change_1d']:+}"}]
+    for c in ov["components"]:
+        f.append({"id": f"c_{c['key']}", "label": f"분위기 지표: {c['name']} ({c['desc']})", "value": f"{c['score']}점 / 100"})
+    k = lv.get("kospi") or ov["kospi"]
+    q = lv.get("kosdaq") or ov["kosdaq"]
+    f.append({"id": "kospi", "label": "코스피", "value": f"{k['close']:,.2f} ({k['change_pct']:+.2f}%)"})
+    f.append({"id": "kosdaq", "label": "코스닥", "value": f"{q['close']:,.2f} ({q['change_pct']:+.2f}%)"})
+    b = ov["breadth"]
+    f.append({"id": "breadth", "label": "오늘 오른·내린 종목 수", "value": f"오름 {b['up']} / 보합 {b['flat']} / 내림 {b['down']}"})
+    if ov.get("flows"):
+        t = {k2: sum(x[k2] for x in ov["flows"]) for k2 in ("foreign", "inst", "indiv")}
+        f.append({"id": "flows", "label": f"투자자별 순매수 (코스피+코스닥, {ov.get('flows_date')})",
+                  "value": f"외국인 {t['foreign']:+,.0f}억, 기관 {t['inst']:+,.0f}억, 개인 {t['indiv']:+,.0f}억"})
+    try:
+        fx = fx_view()
+        usd = next(x for x in fx["items"] if x["key"] == "USD")
+        f.append({"id": "usd", "label": "달러/원 환율", "value": f"{usd['price']:,.2f}원 (전날 대비 {usd['change_pct']:+.2f}%, 한 달 {usd['month_pct']:+.2f}%)"})
+    except Exception:
+        pass
+    sec = _sectors_view()
+    if sec and sec["rows"]:
+        rows = [x for x in sec["rows"] if x["chg_1d"] is not None]
+        f.append({"id": "sectors", "label": "코스피 업종 등락 (오늘)",
+                  "value": "강한 업종: " + ", ".join(f"{x['name']} {x['chg_1d']:+.1f}%" for x in rows[:2])
+                           + " / 약한 업종: " + ", ".join(f"{x['name']} {x['chg_1d']:+.1f}%" for x in rows[-2:])})
+    try:
+        for i, n in enumerate(news.rank_news(live_listing(), 8)):
+            rel = ", ".join(f"{x['name']} {x['change_pct']:+.1f}%" for x in n["related"])
+            f.append({"id": f"news{i + 1}", "label": f"많이 본 뉴스 {i + 1}위", "value": n["title"] + (f" (관련: {rel})" if rel else "")})
+    except Exception:
+        pass
+    return f
+
+
+@app.get("/api/ai/status")
+def ai_status():
+    return {"enabled": ai.enabled(), "model": ai.MODEL, "sentiment_model": ai.SENTIMENT_MODEL}
+
+
+@app.get("/api/ai/briefing")
+def ai_briefing():
+    """AI 시장 브리핑 3문장. 문장마다 근거 숫자를 붙이고, 사고팔라는 표현이 있는 문장은 버린다. 10분 보관."""
+    if not ai.enabled():
+        raise HTTPException(503, "AI 키가 설정되지 않았어요")
+    try:
+        return ai.briefing(_ai_facts())
+    except Exception as e:
+        raise HTTPException(503, f"AI 브리핑을 만들지 못했어요 ({e})")
+
+
+@app.get("/api/ai/sentiment")
+def ai_sentiment():
+    """날짜별 뉴스 감성(평균 −2~2, 건수)과 검증 결과."""
+    d = ai.daily().tail(60)
+    try:
+        v = ai.validate_sentiment()
+    except Exception as e:
+        v = {"ok": False, "why": str(e)}
+    return {"enabled": ai.enabled(), "days": [{"date": i.strftime("%Y-%m-%d"), "mean": r(x["mean"]), "n": int(x["n"])}
+                                              for i, x in d.iterrows()], "validation": v}
+
+
+def _top_codes():
+    lst = live_listing()
+    return lst.sort_values("marcap", ascending=False)["code"].tolist()
+
+
+# 30분마다 많이 본 뉴스·시가총액 상위 20종목 뉴스의 감성을 채운다 (키가 있을 때만)
+threading.Thread(target=ai.run_collector, args=(_top_codes,), daemon=True).start()
 
 
 @app.get("/api/live/source")

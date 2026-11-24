@@ -186,6 +186,19 @@
 | 화면 문장 | "지금 조합의 위험은 가장 낮은 위험의 n배" (σp ÷ 최소분산 σ), "같은 위험의 가장 효율적인 조합보다 연 수익이 n%p 낮았어요" (같은 σ에서 투자선의 μ − 내 μ, 0.5%p 이상일 때만) |
 | 확인 | 2026-11-24 기준 6종목 예시(삼성전자·SK하이닉스·KB금융·신한지주·셀트리온·NAVER): 연 변동성 38%, 베타 0.90, 최대 낙폭 −36%, 유효 종목 수 4.5, 분산 효과 25%, 최소분산 대비 1.4배. 반도체 2종목과 은행 2종목이 각각 함께 움직인 묶음으로 잡힘. 계산 0.1초 |
 
+## AI 기능 (Claude API)
+
+원칙: **숫자는 계산식이, AI는 규칙으로 못 하는 일만** 합니다(뉴스 문장 읽기, 숫자를 쉬운 말로 풀기). 점수·검증·위험도·등급은 AI가 바꾸지 않습니다. 키(`.env`의 `ANTHROPIC_API_KEY`)가 없으면 AI 칸만 숨겨지고 나머지는 그대로 동작합니다. 코드: [backend/ai.py](backend/ai.py)
+
+| 기능 | 규칙 |
+|---|---|
+| AI 시장 브리핑 (홈, 많이 본 뉴스 카드의 첫 탭) | 서버가 분위기 점수·지표 5개·지수·오른/내린 수·투자자별 순매수·환율·업종·많이 본 뉴스 8건을 "근거 목록"(id·이름·값)으로 만들어 Claude에 보내고, **정확히 3문장**을 JSON(문장 + 근거 id)으로 받습니다. 근거 id가 없거나 목록에 없는 문장, 사고팔라는 표현(매수·매도·추천·목표가·"오를 것" 등, 단 사실 전달인 "순매수·순매도"는 허용)이 든 문장은 **버립니다**. 화면에서 문장 아래 칩을 누르면 근거 숫자가 보입니다. 10분 보관 |
+| AI 뉴스 감성 | 30분마다 많이 본 뉴스 30건과 시가총액 상위 20종목 뉴스 제목을 모아, 처음 보는 제목만 Claude가 −2(매우 부정)~+2(매우 긍정)로 매겨 `news_sentiment`에 저장합니다. 많이 본 뉴스 목록에 "AI 긍정/부정" 표시 |
+| 뉴스 감성 지표 검증 | `validate_sentiment()`: 하루 뉴스 20건 이상인 거래일만으로 ① 같은 날 코스피 등락과의 순위 상관 ② 52주 고점 대비 낙폭과의 상관 ③ 지금 점수에 9번째 지표처럼 섞었을 때(5:1) 낙폭 상관이 좋아지는지. **기준을 넘을 때만** 점수에 넣습니다. 네이버에서 받을 수 있는 과거 뉴스가 짧아 검증 기간은 수집한 기간만큼입니다 |
+| 모델 · 안전 | 기본 `claude-opus-5-5`(`AI_MODEL`), 감성 분류는 `AI_SENTIMENT_MODEL`로 따로 바꿀 수 있음(예: `claude-haiku-5-5`). 구조화된 출력(JSON 스키마), 안전 분류기가 거절하면 서버 쪽 대체 모델로 다시 실행(`fallbacks: "default"`). 사용량은 `ai_usage` 테이블에 기록 |
+| 명령 | `python -m backend.ai sentiment-backfill --days 60 --stocks 10` (지난 뉴스 채우기), `python -m backend.ai validate` (검증) |
+| 테스트 | `tests/test_ai.py`: 금지 표현 판정, 근거 없는·금지 표현 문장 버리기, 키가 없을 때 꺼짐 (실제 API를 부르지 않음) |
+
 ## 환율
 
 | 항목 | 규칙 |
@@ -340,7 +353,7 @@ cp .env.sample .env      # KRX_ID, KRX_PW 입력. .env는 git에 올라가지 �
                          # (선택) KIS_APP_KEY, KIS_APP_SECRET: 실시간 시세를 한국투자증권으로
                          # (선택) ANTHROPIC_API_KEY: AI 시장 브리핑·뉴스 감성 분석 (Claude API)
 
-# 테스트 (계산 엔진 51개, 네트워크·DB 없이 약 0.5초)
+# 테스트 (계산 엔진·AI 안전장치 60개, 네트워크·DB 없이 약 0.5초)
 .venv/bin/python -m pytest -q tests
 
 # 3. 데이터 수집 (약 2분, KRX 요청은 1초 간격)
@@ -407,6 +420,7 @@ flowchart LR
 | `backend/board.py` | 게시판 글·댓글·추천·인기글·신고, 관리자 가리기 |
 | `src/board.jsx` | 커뮤니티 탭, 글 보기·쓰기, 종목 '토론' 탭, 홈 '이번 주 인기글' 카드 |
 | `src/risk.jsx` | 홈 '내 주식 위험도' 카드, 포트폴리오 분석과 효율적 투자선 그래프 |
+| `backend/ai.py` | AI 시장 브리핑, 뉴스 감성 분류·저장·검증 (Claude API) |
 | `backend/portfolio.py` | 현대 포트폴리오 이론: 위험 숫자, 효율적 투자선, 함께 움직이는 묶음 |
 | `sql/kstock.sql` | 과제용 MySQL DB (회원·종목·매매기록, 보유 현황 뷰, 업종 쏠림 쿼리) |
 | `php/kstock/` | 과제용 PHP 화면 (회원 목록·가입·수정·삭제, 매매기록·보유 현황·쏠림 위험도, 종목별 주주 수). XAMPP에서 실행, [설명](php/kstock/README.md) |
@@ -423,7 +437,8 @@ API
 - 회원·채팅: `POST /api/auth/signup|login|logout` · `/api/me` · `PUT|DELETE /api/me/holdings/{코드}` · `PUT|DELETE /api/me/watch/{코드}`(관심종목, `{above, below, div_alert}`) · `POST /api/me/broker/kis` · `PUT /api/me/profile`(투자 성향·닉네임) · `/api/me/risk`(내 주식 위험도) · `/api/holders/{코드}`(주주 수) · `/api/chat/{코드}`
 - 커뮤니티: `GET|POST /api/posts?code=|free|005930&sort=new|hot&q=` · `GET|DELETE /api/posts/{번호}` · `POST /api/posts/{번호}/like` · `POST /api/posts/{번호}/comments` · `DELETE /api/comments/{번호}` · `POST /api/report`(`{target: post|comment|chat, target_id, reason}`)
 - 등락·배당: `/api/movers?date=YYYY-MM-DD&market=ALL|KOSPI|KOSDAQ` · `/api/stock/{코드}/dividend` · `/api/board?sort=dividend`
-- 뉴스: `/api/news/rank`(많이 본 뉴스) · `/api/news/{코드}?scope=stock|group|industry` · `/api/disclosure/{코드}`
+- AI: `/api/ai/status` · `/api/ai/briefing` · `/api/ai/sentiment`
+- 뉴스: `/api/news/rank`(많이 본 뉴스, AI 감성 포함) · `/api/news/{코드}?scope=stock|group|industry` · `/api/disclosure/{코드}`
 - 관리자: `DELETE /api/admin/chat/{글번호}`(숨기기) · `GET /api/admin/reports` · `POST /api/admin/{post|comment|chat}/{번호}`(`{hidden}` 가리기·되살리기) · `GET|POST /api/admin/demo`(데모 대화 `{on, speed}`). 웹소켓으로 `hide`, `demo`, `reload`도 보냅니다.
 
 기술: React 19 · Vite · 직접 그린 SVG 차트 · 웹소켓 / Python · FastAPI · pandas · SQLAlchemy / FinanceDataReader · pykrx · 네이버 금융 · 한국투자증권 Open API
