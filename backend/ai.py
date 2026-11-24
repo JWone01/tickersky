@@ -26,8 +26,9 @@ from .db import engine as db
 from .env import load_env
 
 load_env()
-MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
-SENTIMENT_MODEL = os.environ.get("AI_SENTIMENT_MODEL", MODEL)  # 많이 돌리므로 claude-haiku-5-5로 바꿀 수 있다
+# 기본은 값이 싼 Haiku 5.5 (입력 100만 토큰 $0.10). 더 좋은 문장이 필요하면 .env에 AI_MODEL=claude-opus-5-5
+MODEL = os.environ.get("AI_MODEL", "claude-haiku-5-5")
+SENTIMENT_MODEL = os.environ.get("AI_SENTIMENT_MODEL", MODEL)
 BRIEF_TTL = 600  # 브리핑은 10분 보관
 # 사고팔라는 말, 목표가, 단정적인 예측. 들어간 문장은 버린다.
 BANNED = re.compile(r"매수|매도|사세요|파세요|사라|팔아라|팔아야|사야|담으세요|추천|목표\s*가|목표주가|비중\s*(확대|축소)|"
@@ -55,13 +56,14 @@ def client():
 
 
 def _ask(system, user, schema, model=MODEL, max_tokens=4000, effort="low"):
-    """구조화된 JSON 한 번 받기. 안전 분류기가 거절하면 서버가 다른 모델로 다시 돌린다(fallbacks)."""
-    res = client().beta.messages.create(
-        model=model, max_tokens=max_tokens, system=system,
-        messages=[{"role": "user", "content": user}],
-        output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
-        betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-    )
+    """구조화된 JSON 한 번 받기. Opus·Sonnet·Fable은 안전 분류기가 거절하면 서버가 다른 모델로 다시 돌린다(fallbacks).
+    Haiku는 이 기능이 없어 일반 요청으로 보낸다."""
+    common = dict(model=model, max_tokens=max_tokens, system=system, messages=[{"role": "user", "content": user}],
+                  output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}})
+    if "haiku" in model:
+        res = client().messages.create(**common)
+    else:
+        res = client().beta.messages.create(**common, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
     if res.stop_reason == "refusal":
         raise RuntimeError("AI가 이 요청에 답하지 않았어요")
     if res.stop_reason == "max_tokens":
