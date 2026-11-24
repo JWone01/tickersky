@@ -3,6 +3,7 @@
     .venv/bin/uvicorn backend.api:app --port 5281
 """
 import json
+from pathlib import Path
 import threading
 import time
 
@@ -951,3 +952,12 @@ def refresh(ks_session: str | None = Cookie(None)):
 @app.get("/api/status")
 def status():
     return {"refreshing": S.refreshing, "asof": S.idx.index[-1].strftime("%Y-%m-%d")}
+
+
+# ---------------------------------------------------------------- 화면 (배포용)
+# `npm run build`로 만든 dist/가 있으면 이 서버 하나가 화면까지 같이 보낸다 (개발 중에는 Vite 5280이 화면을 맡는다).
+# API·웹소켓 경로를 모두 등록한 뒤에 붙여야 /api 요청을 가로채지 않는다.
+_DIST = Path(__file__).resolve().parent.parent / "dist"
+if _DIST.is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=_DIST, html=True), name="web")

@@ -1,0 +1,17 @@
+# Render 블루프린트 (render.com → New → Blueprint → 이 저장소 선택)
+# 무료 플랜은 디스크가 유지되지 않아, 다시 켜질 때마다 데이터를 새로 받습니다(약 2분).
+services:
+  - type: web
+    name: tickersky
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/status
+    envVars:
+      - key: KRX_ID          # 선택: 수급·업종·공매도 등 (KRX 정보데이터시스템 계정)
+        sync: false
+      - key: KRX_PW
+        sync: false
+      - key: ANTHROPIC_API_KEY  # 선택: AI 브리핑·뉴스 감성
+        sync: false
+      - key: DEMO_CHAT
+        value: "0"
