@@ -137,6 +137,20 @@
 | 보안 | 비밀번호는 scrypt 해시, 로그인은 httpOnly 쿠키(30일), 세션 토큰은 sha256으로만 저장합니다. |
 | 관리자 | 보유 없이 **운영자**(노란 표시)로 글을 쓸 수 있고, 글에 마우스를 올리면 나오는 "숨기기"로 글을 내립니다(모든 화면에서 바로 사라짐, DB에는 `hidden=1`로 남음). 내 계정 화면에서 데모 대화를 켜고 끕니다. |
 
+## 내 주식 위험도 규칙
+
+홈의 "내 주식 위험도" 카드는 시장 분위기, 내 보유 종목의 업종 쏠림, 투자 성향을 한곳에 보여 줍니다. 사고팔라는 판단은 하지 않습니다. 같은 규칙을 MySQL로 옮긴 과제용 DB가 [sql/kstock.sql](sql/kstock.sql)에 있습니다(회원·종목·매매기록 3개 테이블, 활용 3 쿼리).
+
+| 항목 | 규칙 |
+|---|---|
+| 평가금액 | 보유 수량 × 지금 시세. 시세를 못 받으면 평균 단가로 계산 |
+| 업종 | 네이버 업종 분류(코스닥 포함) → 없으면 KRX 코스피 업종 → 없으면 "기타". 종목별로 하루 보관 |
+| 쏠림 단계 | 가장 큰 업종의 비중이 **70% 이상 높음, 50% 이상 보통, 그 아래 낮음** |
+| 투자 성향 | 가입할 때 또는 내 계정·카드에서 안정형·중립형·공격형 중 고름(선택). `users.invest_type` |
+| 경고 | 안정형인데 쏠림이 "높음"이면 경고 문장을 붙임 |
+| 시장 분위기 | 장중에는 실시간 잠정 점수, 아니면 마지막 마감 점수의 구간 |
+| 주주 수 | 종목방 헤더의 "주주 n명" = 그 종목을 1주 이상 보유로 등록한 회원 수(봇 제외) |
+
 ### 관리자 계정
 
 ```bash
@@ -298,7 +312,7 @@ flowchart LR
 | `stock_signals` | 종목별 차트·재무·수급 지표, 점수, 등급, 순위, 흐름 설명 |
 | `stock_score_history` | 날짜별 종목 점수 이력 |
 | `investor_flows` · `market_valuation` · `sector_changes` · `shorting_daily` | 투자자별 순매수, 코스피 PER·PBR·배당, 업종 등락, 공매도 (KRX 계정 필요) |
-| `users` · `sessions` · `holdings` · `chat_messages` · `watchlist` | 회원(비밀번호 해시), 로그인 세션, 보유 종목(직접 입력/증권사), 주주 채팅, 관심종목과 알림 조건. 수집 파이프라인이 덮어쓰지 않습니다. |
+| `users` · `sessions` · `holdings` · `chat_messages` · `watchlist` | 회원(비밀번호 해시, 투자 성향), 로그인 세션, 보유 종목(직접 입력/증권사), 주주 채팅, 관심종목과 알림 조건. 수집 파이프라인이 덮어쓰지 않습니다. |
 | `sector_members` | 코스피 업종 지수 구성 종목 (서버가 켜질 때 분석 자료 날짜 기준으로 받아 저장, KRX 계정 필요, 약 40초) |
 
 | 파일 | 역할 |
@@ -308,6 +322,8 @@ flowchart LR
 | `backend/demo_chat.py` | 데모 대화 봇 |
 | `backend/news.py` | 종목·그룹 계열사·같은 업종 뉴스, 공시, 많이 본 뉴스와 제목 속 종목 찾기 |
 | `backend/sectors.py` | 코스피 업종 구성 종목과 장중 업종 등락 추정 |
+| `src/risk.jsx` | 홈 '내 주식 위험도' 카드 |
+| `sql/kstock.sql` | 과제용 MySQL DB (회원·종목·매매기록, 보유 현황 뷰, 업종 쏠림 쿼리) |
 | `src/watch.jsx` | 관심종목 ☆, 알림 설정 창, 알림 확인·표시, 홈 '내 관심종목' 카드 |
 | `backend/dividend.py` | 배당 공시를 읽어 다음 배당기준일(확정/예상) 계산 |
 | `backend/movers.py` | 날짜별 오른·보합·내린 종목 (오늘: 실시간, 지난 날: KRX) |
@@ -317,7 +333,7 @@ flowchart LR
 API
 - 시장·종목: `/api/overview` · `/api/extras` · `/api/sectors/{업종 이름}` · `/api/history` · `/api/analogs` · `/api/backtest` · `/api/board?sort=score|amount|marcap|up|down|volume` · `/api/board?codes=005930,000660`(관심종목) · `/api/quotes?codes=…`(지금 시세 + 배당 D-day) · `/api/stock/{코드}` · `/api/status` · `POST /api/refresh`
 - 실시간: `/api/live/market`(지수 + 장중 분위기 점수) · `/api/stock/{코드}/intraday?days=5`(최근 5거래일 1분봉) · `/api/live/source` · 웹소켓 `/api/ws/stock/{코드}` (보냄: `quote` 1초 시세, `chat`, `viewers`, `error` / 받음: `{"type":"chat","text":...}`)
-- 회원·채팅: `POST /api/auth/signup|login|logout` · `/api/me` · `PUT|DELETE /api/me/holdings/{코드}` · `PUT|DELETE /api/me/watch/{코드}`(관심종목, `{above, below, div_alert}`) · `POST /api/me/broker/kis` · `/api/chat/{코드}`
+- 회원·채팅: `POST /api/auth/signup|login|logout` · `/api/me` · `PUT|DELETE /api/me/holdings/{코드}` · `PUT|DELETE /api/me/watch/{코드}`(관심종목, `{above, below, div_alert}`) · `POST /api/me/broker/kis` · `PUT /api/me/profile`(투자 성향) · `/api/me/risk`(내 주식 위험도) · `/api/holders/{코드}`(주주 수) · `/api/chat/{코드}`
 - 등락·배당: `/api/movers?date=YYYY-MM-DD&market=ALL|KOSPI|KOSDAQ` · `/api/stock/{코드}/dividend` · `/api/board?sort=dividend`
 - 뉴스: `/api/news/rank`(많이 본 뉴스) · `/api/news/{코드}?scope=stock|group|industry` · `/api/disclosure/{코드}`
 - 관리자: `DELETE /api/admin/chat/{글번호}`(숨기기) · `GET|POST /api/admin/demo`(데모 대화 `{on, speed}`). 웹소켓으로 `hide`, `demo`, `reload`도 보냅니다.

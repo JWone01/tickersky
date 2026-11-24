@@ -29,9 +29,15 @@ export function AuthProvider({ children }) {
     ...me,
     open: setModal,
     holdingOf: (code) => me.holdings.find((h) => h.code === code),
-    login: async (mode, username, password) => {
-      await call(`/api/auth/${mode}`, 'POST', { username, password })
+    login: async (mode, username, password, investType) => {
+      const body = { username, password }
+      if (mode === 'signup' && investType) body.invest_type = investType
+      await call(`/api/auth/${mode}`, 'POST', body)
       await reload()
+    },
+    setInvestType: async (investType) => {
+      await call('/api/me/profile', 'PUT', { invest_type: investType })
+      setMe((m) => ({ ...m, user: { ...m.user, invest_type: investType } }))
     },
     logout: async () => { await call('/api/auth/logout', 'POST'); await reload() },
     saveHolding: async (code, qty, avg) => {
@@ -72,6 +78,23 @@ export function AuthProvider({ children }) {
 
 export const useAuth = () => useContext(AuthCtx)
 
+export const INVEST_TYPES = [
+  ['안정형', '손실이 나는 게 가장 싫어요'],
+  ['중립형', '적당히 오르내려도 괜찮아요'],
+  ['공격형', '크게 흔들려도 수익을 노려요'],
+]
+
+/** 투자성향 고르기 (가입 창 · 내 계정 · 위험도 카드에서 같이 쓴다) */
+export function InvestTypePicker({ value, onChange }) {
+  return (
+    <span className="seg invest-seg">
+      {INVEST_TYPES.map(([t, hint]) => (
+        <button type="button" key={t} title={hint} className={value === t ? 'on' : ''} onClick={() => onChange(t)}>{t}</button>
+      ))}
+    </span>
+  )
+}
+
 /** 헤더 오른쪽 로그인 / 내 계정 버튼 */
 export function AccountButton() {
   const a = useAuth()
@@ -101,12 +124,13 @@ function LoginModal({ onClose }) {
   const [mode, setMode] = useState('login')
   const [u, setU] = useState('')
   const [p, setP] = useState('')
+  const [it, setIt] = useState(null)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const submit = async (e) => {
     e.preventDefault()
     setBusy(true); setErr(null)
-    try { await a.login(mode, u, p); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+    try { await a.login(mode, u, p, it); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   return (
     <Modal title={mode === 'login' ? '로그인' : '회원가입'} onClose={onClose}>
@@ -114,6 +138,13 @@ function LoginModal({ onClose }) {
         <label>아이디<input value={u} onChange={(e) => setU(e.target.value)} autoComplete="username" required minLength={3} maxLength={20} /></label>
         <label>비밀번호<input type="password" value={p} onChange={(e) => setP(e.target.value)}
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8} /></label>
+        {mode === 'signup' && (
+          <div className="invest-field">
+            <span>투자 성향 <small className="muted">선택 · 나중에 바꿀 수 있어요</small></span>
+            <InvestTypePicker value={it} onChange={setIt} />
+            {it && <small className="muted">{INVEST_TYPES.find(([t]) => t === it)[1]}</small>}
+          </div>
+        )}
         {mode === 'signup' && <p className="note">아이디는 채팅에 절대 나오지 않아요. 종목방마다 다른 익명 이름이 붙어요.</p>}
         {err && <p className="form-err">{err}</p>}
         <button className="btn primary" disabled={busy}>{busy ? '잠시만요…' : mode === 'login' ? '로그인' : '가입하기'}</button>
@@ -141,6 +172,10 @@ function AccountModal({ onClose }) {
   }
   return (
     <Modal title="내 계정" onClose={onClose}>
+      <h3>내 투자 성향</h3>
+      <InvestTypePicker value={a.user?.invest_type} onChange={(t) => a.setInvestType(t).catch((x) => setMsg({ ok: false, text: x.message }))} />
+      <p className="note">홈의 '내 주식 위험도'에서 내 성향에 비해 위험한지 알려 드려요.</p>
+
       <h3>내 보유 종목</h3>
       {a.holdings.length ? (
         <table className="tbl">

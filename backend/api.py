@@ -9,10 +9,10 @@ import time
 import FinanceDataReader as fdr
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import Cookie, FastAPI, HTTPException
 
 from . import collect, dividend, engine as E, movers, news, pipeline, realtime, sectors
-from .community import hub, router as community_router
+from .community import _holdings_of, hub, router as community_router, user_from_token
 from .db import engine as db
 from .env import load_env
 
@@ -673,6 +673,69 @@ def quotes_view(codes: str):
                     "change_pct": x["change_pct"], "open": x.get("status", "OPEN") == "OPEN",
                     "div": {k: nd.get(k) for k in ("d_day", "record", "last_buy", "confirmed")} if nd else None})
     return {"items": out, "time": time.strftime("%H:%M:%S")}
+
+
+# ---------------------------------------------------------------- 내 주식 위험도
+# 과제 DB(sql/kstock.sql)의 '업종 쏠림 위험도' 쿼리와 같은 규칙: 한 업종 비중 70% 이상 높음, 50% 이상 보통
+
+CONC_HIGH, CONC_MID = 70, 50
+_sector_cache = {}  # code → (업종 이름, 저장 시각)
+
+
+def _sector_of(code):
+    """종목의 업종 이름. 네이버 업종 분류(코스닥 포함) → KRX 업종 → '기타'. 하루 보관."""
+    hit = _sector_cache.get(code)
+    if hit and time.time() - hit[1] < 86400:
+        return hit[0]
+    name = None
+    try:
+        no = news.industry_of(code)
+        if no:
+            name = news.industry(no, live_listing())["name"]
+    except Exception:
+        pass
+    if not name:
+        name = next((n for n, cs in sectors.state["members"].items() if code in cs), None)
+    if name:
+        _sector_cache[code] = (name, time.time())
+    return name or "기타"
+
+
+@app.get("/api/me/risk")
+def my_risk(ks_session: str | None = Cookie(None)):
+    """시장 분위기 + 내 보유 종목의 업종 쏠림 + 투자성향. 사고팔라는 말은 하지 않는다."""
+    u = user_from_token(ks_session)
+    if not u:
+        raise HTTPException(401, "로그인이 필요해요")
+    live = _live["data"]
+    score = live["score"] if live else r(S.idx["score"].iloc[-1], 1)
+    out = {"invest_type": u["invest_type"], "market": {"score": score, "band": E.band_of(score)},
+           "count": 0, "sectors": [], "level": None, "message": None, "warnings": []}
+    hs = list(_holdings_of(u["id"]).values())
+    if not hs:
+        return out
+    try:
+        q = realtime.quotes([h["code"] for h in hs])
+    except Exception:
+        q = {}
+    by = {}
+    for h in hs:
+        price = (q.get(h["code"]) or {}).get("price") or h["avg_price"]  # 시세를 못 받으면 평균 단가로
+        sec = _sector_of(h["code"])
+        by[sec] = by.get(sec, 0) + h["qty"] * price
+    total = sum(by.values())
+    secs = sorted(({"sector": k, "share": r(v / total * 100, 1)} for k, v in by.items()), key=lambda x: -x["share"])
+    top = secs[0]
+    level = "높음" if top["share"] >= CONC_HIGH else "보통" if top["share"] >= CONC_MID else "낮음"
+    message = {
+        "높음": f"내 주식의 {top['share']:g}%가 {top['sector']} 업종이에요. 이 업종이 흔들리면 내 주식 전체가 크게 움직여요.",
+        "보통": f"{top['sector']} 업종이 {top['share']:g}%로 비중이 큰 편이에요.",
+        "낮음": "여러 업종에 고르게 나뉘어 있어요.",
+    }[level]
+    warnings = []
+    if u["invest_type"] == "안정형" and level == "높음":
+        warnings.append("안정형으로 고르셨는데, 지금은 한 업종에 많이 몰려 있어요.")
+    return {**out, "count": len(hs), "sectors": secs, "level": level, "message": message, "warnings": warnings}
 
 
 @app.get("/api/live/source")

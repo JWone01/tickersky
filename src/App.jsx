@@ -4,6 +4,7 @@ import { AnalogChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGau
 import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
 import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth.jsx'
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
+import { RiskCard } from './risk.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
 const TABS = [
@@ -298,6 +299,8 @@ function Dashboard({ onStock }) {
             <TopNews briefing={d.briefing} onStock={onStock} />
 
             <MarketCard d={d} live={live} onStock={onStock} />
+
+            <RiskCard />
 
             <WatchCard onStock={onStock} />
 
@@ -1525,13 +1528,16 @@ function ChatPanel({ code, name, live, price }) {
   const perMin = live.activity.reduce((a, b) => a + b, 0)
   const myRet = h && price ? (price / h.avg_price - 1) * 100 : null
   const canWrite = auth.user && (h || isAdmin) && !editing
+  const holders = usePolling(`/api/holders/${code}`, 60000).data?.holders
 
   return (
     <section className="chat live-chat">
       <div className="chat-head">
         <span className="live-pill">LIVE</span>
         <h3>{name} 주주 채팅</h3>
-        <span className="chat-stat"><b>{num(live.info.viewers)}</b>명 시청 · 분당 <b>{num(perMin)}</b>개</span>
+        <span className="chat-stat">
+          {holders > 0 && <>주주 <b>{num(holders)}</b>명 · </>}<b>{num(live.info.viewers)}</b>명 시청 · 분당 <b>{num(perMin)}</b>개
+        </span>
         <ChatPulse bins={live.activity} />
       </div>
       {live.info.demo && <p className="demo-note">데모 대화가 켜져 있어요. 자동으로 만든 체험용 글이 섞여 있어요.</p>}

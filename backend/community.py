@@ -14,11 +14,12 @@ import re
 import secrets
 import time
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Cookie, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from sqlalchemy import (BigInteger, Column, Float, ForeignKey, Integer, MetaData, String, Table, Text,
-                        UniqueConstraint, delete, insert, inspect, select, text, update)
+                        UniqueConstraint, delete, func, insert, inspect, select, text, update)
 
 from . import realtime
 from .db import ROOT
@@ -35,6 +36,7 @@ users = Table(
     Column("created", BigInteger, nullable=False),
     Column("is_admin", Integer, nullable=False, default=0),
     Column("is_bot", Integer, nullable=False, default=0),  # 데모 대화용 봇. 로그인 불가
+    Column("invest_type", String(3)),  # 안정형 · 중립형 · 공격형. '내 주식 위험도'에 쓴다
 )
 sessions = Table(
     "sessions", meta,
@@ -88,8 +90,10 @@ def _migrate():
         have = {c["name"] for c in insp.get_columns(table.name)}
         for col in table.columns:
             if col.name not in have:
+                kind = (f"VARCHAR({col.type.length})" if isinstance(col.type, String)
+                        else "INTEGER NOT NULL DEFAULT 0")
                 with db.begin() as c:
-                    c.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {col.name} INTEGER NOT NULL DEFAULT 0"))
+                    c.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {kind}"))
 
 
 _migrate()
@@ -137,11 +141,12 @@ def user_from_token(token):
         return None
     with db.connect() as c:
         row = c.execute(
-            select(users.c.id, users.c.username, users.c.is_admin)
+            select(users.c.id, users.c.username, users.c.is_admin, users.c.invest_type)
             .join(sessions, sessions.c.user_id == users.c.id)
             .where(sessions.c.token_hash == hashlib.sha256(token.encode()).hexdigest(),
                    sessions.c.expires > int(time.time()))).first()
-    return {"id": row.id, "username": row.username, "is_admin": bool(row.is_admin)} if row else None
+    return ({"id": row.id, "username": row.username, "is_admin": bool(row.is_admin),
+             "invest_type": row.invest_type} if row else None)
 
 
 def _require(token):
@@ -174,13 +179,21 @@ class Credentials(BaseModel):
     password: str = Field(min_length=8, max_length=100)
 
 
+InvestType = Literal["안정형", "중립형", "공격형"]
+
+
+class Signup(Credentials):
+    invest_type: InvestType | None = None
+
+
 @router.post("/api/auth/signup")
-def signup(body: Credentials, resp: Response):
+def signup(body: Signup, resp: Response):
     with db.begin() as c:
         if c.execute(select(users.c.id).where(users.c.username == body.username)).first():
             raise HTTPException(409, "이미 있는 아이디예요")
         uid = c.execute(insert(users).values(username=body.username, pw_hash=_hash_pw(body.password),
-                                             created=int(time.time()))).inserted_primary_key[0]
+                                             created=int(time.time()),
+                                             invest_type=body.invest_type)).inserted_primary_key[0]
     _set_cookie(resp, _new_session(uid))
     return {"username": body.username}
 
@@ -216,8 +229,32 @@ def me(ks_session: str | None = Cookie(None)):
     u = user_from_token(ks_session)
     if not u:
         return {"user": None}
-    return {"user": {"username": u["username"], "is_admin": u["is_admin"]},
+    return {"user": {"username": u["username"], "is_admin": u["is_admin"], "invest_type": u["invest_type"]},
             "holdings": list(_holdings_of(u["id"]).values()), "watch": _watch_of(u["id"])}
+
+
+class Profile(BaseModel):
+    invest_type: InvestType
+
+
+@router.put("/api/me/profile")
+def set_profile(body: Profile, ks_session: str | None = Cookie(None)):
+    u = _require(ks_session)
+    with db.begin() as c:
+        c.execute(update(users).where(users.c.id == u["id"]).values(invest_type=body.invest_type))
+    return {"invest_type": body.invest_type}
+
+
+def holders_count(code):
+    """이 종목을 보유 등록한 회원 수 (봇 제외)."""
+    with db.connect() as c:
+        return c.execute(select(func.count()).select_from(holdings.join(users, holdings.c.user_id == users.c.id))
+                         .where(holdings.c.code == code, holdings.c.qty > 0, users.c.is_bot == 0)).scalar()
+
+
+@router.get("/api/holders/{code}")
+def holders(code: str):
+    return {"code": code, "holders": holders_count(code)}
 
 
 # ---------------------------------------------------------------- 관심종목 · 알림
