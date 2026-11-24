@@ -499,6 +499,8 @@ function TopNews({ briefing, onStock }) {
   )
 }
 
+const AI_NAME = { gemini: 'Google Gemini', openrouter: 'OpenRouter 무료 모델', anthropic: 'Claude' }
+
 /** AI 시장 브리핑: 문장마다 근거 숫자를 칩으로. 근거 없는 문장·사고팔라는 표현은 서버에서 버린다 */
 function AiBrief() {
   const b = usePolling('/api/ai/briefing', 600000)
@@ -522,7 +524,7 @@ function AiBrief() {
               </li>
             ))}
           </ol>
-          <p className="note">{d.at} · Claude가 이 사이트의 숫자만 근거로 쓴 해설이에요. 칩을 누르면 근거 숫자가 보여요. 사고팔라는 권유가 아니에요.</p>
+          <p className="note">{d.at} · AI({AI_NAME[d.provider] ?? 'AI'})가 이 사이트의 숫자만 근거로 쓴 해설이에요. 칩을 누르면 근거 숫자가 보여요. 사고팔라는 권유가 아니에요.</p>
         </div>
       )}
     </Loading>

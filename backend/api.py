@@ -889,7 +889,7 @@ def _ai_facts():
 
 @app.get("/api/ai/status")
 def ai_status():
-    return {"enabled": ai.enabled(), "model": ai.MODEL, "sentiment_model": ai.SENTIMENT_MODEL}
+    return {"enabled": ai.enabled(), "provider": ai.PROVIDER, "model": ai.MODEL, "sentiment_model": ai.SENTIMENT_MODEL}
 
 
 @app.get("/api/ai/briefing")

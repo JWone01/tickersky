@@ -1,4 +1,4 @@
-"""AI 기능 (Claude API). 규칙으로 못 하는 일만 맡긴다 — 뉴스 문장 읽기, 숫자를 쉬운 말로 풀기.
+"""AI 기능. 규칙으로 못 하는 일만 맡긴다 — 뉴스 문장 읽기, 숫자를 쉬운 말로 풀기.
 
 원칙 (docs/PRD.md "AI 사용 원칙")
 - 점수·검증·위험도·등급은 계산식으로 한다. AI는 그 숫자를 바꾸지 않는다.
@@ -6,9 +6,14 @@
 - 브리핑의 문장마다 근거 숫자(fact id)를 붙이고, 없는 id를 댄 문장은 버린다.
 - 뉴스 감성 지표는 기존 검증 틀을 통과할 때만 점수에 넣는다(validate_sentiment).
 
-키: .env 의 ANTHROPIC_API_KEY. 없으면 enabled()가 False이고 화면은 AI 칸을 숨긴다.
+AI 회사는 .env에 있는 키로 고른다 (AI_PROVIDER로 직접 정할 수도 있다)
+- GEMINI_API_KEY      → Google Gemini (무료 등급, 카드 없음). 기본 모델 gemini-2.5-flash-lite
+- OPENROUTER_API_KEY  → OpenRouter 무료 모델 (하루 50번 제한). 기본 모델 openrouter/free
+- ANTHROPIC_API_KEY   → Claude (유료). 기본 모델 claude-haiku-5-5
+키가 하나도 없으면 enabled()가 False이고 화면은 AI 칸을 숨긴다.
 
-    .venv/bin/python -m backend.ai sentiment-backfill --days 60 --stocks 10   # 지난 뉴스 감성 채우기 (비용 안내 후 실행)
+    .venv/bin/python -m backend.ai ping                                       # 키·모델이 동작하는지 한 번 확인
+    .venv/bin/python -m backend.ai sentiment-backfill --days 60 --stocks 10   # 지난 뉴스 감성 채우기
     .venv/bin/python -m backend.ai validate                                    # 뉴스 감성 지표 검증
 """
 import json
@@ -18,18 +23,32 @@ import sys
 import threading
 import time
 from datetime import datetime
+from types import SimpleNamespace
 
 import pandas as pd
+import requests
 from sqlalchemy import text
 
 from .db import engine as db
 from .env import load_env
 
 load_env()
-# 기본은 값이 싼 Haiku 5.5 (입력 100만 토큰 $0.10). 더 좋은 문장이 필요하면 .env에 AI_MODEL=claude-opus-5-5
-MODEL = os.environ.get("AI_MODEL", "claude-haiku-5-5")
+KEYS = {"gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+DEFAULT_MODEL = {"gemini": "gemini-2.5-flash-lite", "openrouter": "openrouter/free", "anthropic": "claude-haiku-5-5"}
+
+
+def provider():
+    """쓸 AI 회사. AI_PROVIDER가 있으면 그것, 없으면 키가 있는 첫 회사(무료부터)."""
+    p = os.environ.get("AI_PROVIDER")
+    if p in KEYS and os.environ.get(KEYS[p]):
+        return p
+    return next((k for k, env in KEYS.items() if os.environ.get(env)), None)
+
+
+PROVIDER = provider()
+MODEL = os.environ.get("AI_MODEL") or DEFAULT_MODEL.get(PROVIDER, "")
 SENTIMENT_MODEL = os.environ.get("AI_SENTIMENT_MODEL", MODEL)
-BRIEF_TTL = 600  # 브리핑은 10분 보관
+BRIEF_TTL = int(os.environ.get("AI_BRIEF_TTL", 600))  # 브리핑 보관(초). 무료 한도가 빠듯하면 늘린다
 # 사고팔라는 말, 목표가, 단정적인 예측. 들어간 문장은 버린다.
 BANNED = re.compile(r"매수|매도|사세요|파세요|사라|팔아라|팔아야|사야|담으세요|추천|목표\s*가|목표주가|비중\s*(확대|축소)|"
                     r"오를\s*것|내릴\s*것|오를\s*겁|떨어질\s*것|반드시|확실히")
@@ -41,7 +60,66 @@ def banned(sentence):
 
 
 def enabled():
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return provider() is not None
+
+
+def _json_from(body):
+    """답에서 JSON 객체를 꺼낸다 (앞뒤에 설명이나 ``` 가 붙어 와도)."""
+    body = body.strip()
+    try:
+        return json.loads(body)
+    except ValueError:
+        a, b = body.find("{"), body.rfind("}")
+        if a < 0 or b <= a:
+            raise RuntimeError("AI 답에서 JSON을 찾지 못했어요")
+        return json.loads(body[a:b + 1])
+
+
+def _ask(system, user, schema, model=None, max_tokens=4000, effort="low"):
+    """구조화된 JSON 한 번 받기 → (dict, usage{input_tokens, output_tokens})."""
+    model = model or MODEL
+    p = provider()
+    if p == "anthropic":
+        return _ask_anthropic(system, user, schema, model, max_tokens, effort)
+    # Gemini·OpenRouter: 스키마를 지시문에 넣고 JSON으로만 답하게 한 뒤, 받은 쪽에서 모양을 검사한다
+    sys2 = system + "\n\n반드시 아래 JSON 스키마에 맞는 JSON 객체 하나만 출력합니다. 설명이나 코드 블록 표시는 쓰지 않습니다.\n" \
+        + json.dumps(schema, ensure_ascii=False)
+    if p == "gemini":
+        res = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={"x-goog-api-key": os.environ[KEYS["gemini"]], "Content-Type": "application/json"},
+            json={"systemInstruction": {"parts": [{"text": sys2}]},
+                  "contents": [{"role": "user", "parts": [{"text": user}]}],
+                  "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2,
+                                       "maxOutputTokens": max_tokens}},
+            timeout=60)
+        if res.status_code == 429:
+            raise RuntimeError("Gemini 무료 사용 한도에 걸렸어요. 잠시 뒤 다시 시도해요")
+        res.raise_for_status()
+        d = res.json()
+        cand = (d.get("candidates") or [{}])[0]
+        if cand.get("finishReason") not in (None, "STOP"):
+            raise RuntimeError(f"AI 답이 끝나지 않았어요 ({cand.get('finishReason')})")
+        body = "".join(x.get("text", "") for x in cand.get("content", {}).get("parts", []))
+        u = d.get("usageMetadata", {})
+        return _json_from(body), SimpleNamespace(input_tokens=u.get("promptTokenCount", 0),
+                                                 output_tokens=u.get("candidatesTokenCount", 0))
+    if p == "openrouter":
+        res = requests.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={"Authorization": f"Bearer {os.environ[KEYS['openrouter']]}", "X-Title": "TickerSky"},
+            json={"model": model, "max_tokens": max_tokens, "temperature": 0.2,
+                  "messages": [{"role": "system", "content": sys2}, {"role": "user", "content": user}]},
+            timeout=90)
+        if res.status_code == 429:
+            raise RuntimeError("OpenRouter 무료 사용 한도(하루 50번)에 걸렸어요")
+        res.raise_for_status()
+        d = res.json()
+        body = d["choices"][0]["message"]["content"] or ""
+        u = d.get("usage", {})
+        return _json_from(body), SimpleNamespace(input_tokens=u.get("prompt_tokens", 0),
+                                                 output_tokens=u.get("completion_tokens", 0))
+    raise RuntimeError("AI 키가 설정되지 않았어요")
 
 
 _client = None
@@ -55,8 +133,8 @@ def client():
     return _client
 
 
-def _ask(system, user, schema, model=MODEL, max_tokens=4000, effort="low"):
-    """구조화된 JSON 한 번 받기. Opus·Sonnet·Fable은 안전 분류기가 거절하면 서버가 다른 모델로 다시 돌린다(fallbacks).
+def _ask_anthropic(system, user, schema, model, max_tokens, effort):
+    """Claude: 구조화된 출력(JSON 스키마). Opus·Sonnet·Fable은 안전 분류기가 거절하면 서버가 다른 모델로 다시 돌린다(fallbacks).
     Haiku는 이 기능이 없어 일반 요청으로 보낸다."""
     common = dict(model=model, max_tokens=max_tokens, system=system, messages=[{"role": "user", "content": user}],
                   output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}})
@@ -115,13 +193,15 @@ def briefing(facts):
         out, usage = _ask(BRIEF_SYSTEM, "facts:\n" + json.dumps(facts, ensure_ascii=False), BRIEF_SCHEMA)
         _log_usage("briefing", usage, MODEL)
         keep = []
-        for s in out["sentences"][:3]:
-            src = [by_id[i] for i in s["sources"] if i in by_id]
-            if not src or banned(s["text"]):
-                continue  # 근거 없는 문장, 금지 표현이 있는 문장은 버린다
-            keep.append({"text": s["text"].strip(), "sources": src})
-        data = {"sentences": keep, "model": MODEL, "at": datetime.now().strftime("%H:%M"),
-                "dropped": len(out["sentences"][:3]) - len(keep)}
+        got = [x for x in (out.get("sentences") or [])[:3] if isinstance(x, dict)]
+        for s in got:
+            t = str(s.get("text") or "").strip()
+            src = [by_id[i] for i in (s.get("sources") or []) if isinstance(i, str) and i in by_id]
+            if not t or not src or banned(t):
+                continue  # 모양이 틀린 문장, 근거 없는 문장, 금지 표현이 있는 문장은 버린다
+            keep.append({"text": t, "sources": src})
+        data = {"sentences": keep, "model": MODEL, "provider": PROVIDER, "at": datetime.now().strftime("%H:%M"),
+                "dropped": len(got) - len(keep)}
         _brief.update(at=time.time(), data=data)
         return data
 
@@ -168,7 +248,9 @@ def classify(items, batch=60):
         lines = "\n".join(f'{x["id"]}\t{x["title"]}' for x in part)
         out, usage = _ask(SENT_SYSTEM, "id\t제목\n" + lines, SENT_SCHEMA, model=SENTIMENT_MODEL, max_tokens=6000)
         _log_usage("sentiment", usage, SENTIMENT_MODEL)
-        score = {o["id"]: o["score"] for o in out["items"]}
+        # 모양이 틀린 답(점수가 −2~2 정수가 아님 등)은 버린다
+        score = {str(o.get("id")): o.get("score") for o in (out.get("items") or []) if isinstance(o, dict)
+                 and isinstance(o.get("score"), int) and -2 <= o["score"] <= 2}
         rows = [{"id": x["id"], "day": (x.get("time") or "")[:10], "time": x.get("time"), "code": x.get("code"),
                  "title": x["title"], "score": score[x["id"]], "model": SENTIMENT_MODEL}
                 for x in part if x["id"] in score]
@@ -272,8 +354,12 @@ def run_collector(codes_fn, every=1800):
 if __name__ == "__main__":
     args = sys.argv[1:]
     if not enabled():
-        sys.exit("ANTHROPIC_API_KEY가 .env에 없어요")
-    if args and args[0] == "sentiment-backfill":
+        sys.exit("AI 키가 .env에 없어요 (GEMINI_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY 중 하나)")
+    if args and args[0] == "ping":
+        out, usage = _ask("숫자 두 개를 더합니다.", "1 + 2 는?", {"type": "object", "properties": {"answer": {"type": "integer"}},
+                                                          "required": ["answer"], "additionalProperties": False}, max_tokens=200)
+        print(f"{PROVIDER} · {MODEL} → {out} (입력 {usage.input_tokens}, 출력 {usage.output_tokens} 토큰)")
+    elif args and args[0] == "sentiment-backfill":
         days = int(args[args.index("--days") + 1]) if "--days" in args else 60
         n = int(args[args.index("--stocks") + 1]) if "--stocks" in args else 10
         codes = pd.read_sql("select code from stocks order by marcap desc", db)["code"].head(n).tolist()
