@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-UA = {"User-Agent": "Mozilla/5.0 (K-Sentiment learning project)"}
+UA = {"User-Agent": "Mozilla/5.0 (TickerSky learning project)"}
 API = "https://m.stock.naver.com/api/stock"
 LOOKBACK_DAYS = 430  # 약 14개월
 _cache = {}

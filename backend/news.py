@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-UA = {"User-Agent": "Mozilla/5.0 (K-Sentiment learning project)"}
+UA = {"User-Agent": "Mozilla/5.0 (TickerSky learning project)"}
 API = "https://m.stock.naver.com/api"
 
 # 그룹: 이름이 이 말로 시작하면 계열사로 본다. (현대차그룹처럼 접두어가 겹치는 경우는 이름을 직접 적는다)

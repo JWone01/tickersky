@@ -57,7 +57,7 @@ NAVER_LIST = "https://m.stock.naver.com/api/stocks/marketValue/{market}"
 def _naver_page(market, page):
     import requests
     res = requests.get(NAVER_LIST.format(market=market), params={"page": page, "pageSize": 100},
-                       headers={"User-Agent": "Mozilla/5.0 (K-Sentiment learning project)"}, timeout=6)
+                       headers={"User-Agent": "Mozilla/5.0 (TickerSky learning project)"}, timeout=6)
     res.raise_for_status()
     return res.json()
 

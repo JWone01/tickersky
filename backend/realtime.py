@@ -17,7 +17,7 @@ from .env import load_env
 
 load_env()  # KIS 키를 읽기 전에 .env를 불러온다
 
-UA = {"User-Agent": "Mozilla/5.0 (K-Sentiment learning project)"}
+UA = {"User-Agent": "Mozilla/5.0 (TickerSky learning project)"}
 NAVER_POLL = "https://polling.finance.naver.com/api/realtime/domestic"
 NAVER_CHART = "https://api.stock.naver.com/chart/domestic"
 KIS_BASE = "https://openapi.koreainvestment.com:9443"

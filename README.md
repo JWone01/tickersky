@@ -338,6 +338,10 @@ npm install
 # 2. (선택) KRX 계정 설정: 재무·수급·업종·공매도 데이터를 받으려면 필요합니다
 cp .env.sample .env      # KRX_ID, KRX_PW 입력. .env는 git에 올라가지 않습니다
                          # (선택) KIS_APP_KEY, KIS_APP_SECRET: 실시간 시세를 한국투자증권으로
+                         # (선택) ANTHROPIC_API_KEY: AI 시장 브리핑·뉴스 감성 분석 (Claude API)
+
+# 테스트 (계산 엔진 51개, 네트워크·DB 없이 약 0.5초)
+.venv/bin/python -m pytest -q tests
 
 # 3. 데이터 수집 (약 2분, KRX 요청은 1초 간격)
 .venv/bin/python -m backend.pipeline
