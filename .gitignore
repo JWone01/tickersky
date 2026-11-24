@@ -24,3 +24,6 @@ data/.kis_token.json
 # 참고용 영상·이미지 (커밋하지 않음)
 ref/
 data/*.npz
+# 다른 팀 참고 포스터는 저장소에 넣지 않음 (우리 포스터만)
+docs/poster/*.pdf
+!docs/poster/K-Sentiment_poster_A2.pdf
