@@ -133,7 +133,7 @@
       <p class="sub">시장 분위기·지표·실시간 시세·투자자 대화를 한 화면에 모아,<br>확인하고 분석하는 한국 주식 투자 플랫폼</p>
     </div>
     <div class="stats">
-      <div><b>8 → 1</b><small>시장 지표 8개를 점수 하나로</small></div>
+      <div><b>5 → 1</b><small>시장 지표 5개를 점수 하나로</small></div>
       <div><b>2,871일</b><small>2015년부터 거래일마다 검증</small></div>
       <div><b>2,589종목</b><small>코스피·코스닥 실시간 시세</small></div>
       <div><b>1초</b><small>시세·차트·주주 채팅 갱신</small></div>
@@ -181,17 +181,17 @@
   </section>
 
   <section class="card">
-    <div class="q"><i>✓</i><h2>지수는 이렇게 계산하고, 이렇게 검증합니다</h2><small>미국 CNN 공포·탐욕 지수의 7개 지표 구조를 한국 데이터로 옮김 · 규칙과 결과 모두 공개</small></div>
+    <div class="q"><i>✓</i><h2>지수는 이렇게 계산하고, 이렇게 검증합니다</h2><small>CNN 공포·탐욕 지수 구조를 한국 데이터로 옮긴 새 지수(8개)를 지금 점수(5개)와 같은 기준으로 비교 · 규칙과 결과 모두 공개</small></div>
     <div class="calc">
       <div>
         <div class="steps">
           <div class="step"><b>① 수집</b>전 종목 시세(상장폐지 포함)·채권 금리·환율</div>
-          <div class="step"><b>② 지표 8개</b>아래 표의 원래 값 계산</div>
+          <div class="step"><b>② 지표</b>지금 5개 · 새 지수 후보 8개(아래 표)</div>
           <div class="step"><b>③ 0~100</b>1년 순위 또는 3년 평균 대비 위치 (미래 값 안 씀)</div>
           <div class="step"><b>④ 평균</b>동일 가중 평균 → 5단계 구간</div>
         </div>
         <table class="sig">
-          <tr><th>CNN 지표</th><th>주식날씨 지표 (한국 데이터)</th><th>공포 쪽</th></tr>
+          <tr><th>CNN 지표</th><th>새 지수 후보 지표 (한국 데이터)</th><th>공포 쪽</th></tr>
           <tr><td>모멘텀</td><td>코스피의 125일 이동평균 대비 괴리율</td><td>낮을수록</td></tr>
           <tr><td>주가 강도</td><td>52주 신고가 − 신저가 종목 수 (전 종목)</td><td>낮을수록</td></tr>
           <tr><td>주가 폭</td><td>오른 종목에 몰린 거래대금 비율 (전 종목)</td><td>낮을수록</td></tr>
@@ -208,11 +208,11 @@
       <div>
         <ol class="method">
           <li><b>동행 검증</b> 시장이 고점에서 빠지거나 출렁일 때 점수도 그만큼 낮아지는지 (2021년 이후, 설계에 안 쓴 기간)</li>
-          <li><b>사건 확인</b> 코로나 폭락·2024년 8월 급락 등 8개 사건에서 공포·탐욕을 맞게 가리켰는지</li>
-          <li><b>예측 검증</b> 구간별 한 달 뒤 코스피 등락률. 표본을 "일수 ÷ 20"으로 보수적으로 잡고 차이가 표준오차 2배를 넘을 때만 "뚜렷함"</li>
+          <li><b>사건 확인</b> 코로나 폭락·2024년 8월 급락 등 7개 사건에서 공포·탐욕을 맞게 가리켰는지</li>
+          <li><b>예측 검증</b> 구간별 한 달 뒤 코스피 등락률, 표준오차 2배를 넘을 때만 "뚜렷함"</li>
           <li><b>교차검증</b> 일부 종목만 센 시장 폭의 오차, 달러로 바꾼 코스피, 환율과 외국인 매매의 관계</li>
         </ol>
-        <p class="rule"><b>미리 정한 기준</b> · 새 점수(8개)가 2021년 이후 기존 점수(5개)보다 동행 검증·사건 확인에서 같거나 나을 때만 홈 점수로 바꿉니다. 결과에 맞춰 고르지 않도록 결과를 보기 전에 정했습니다.</p>
+        <p class="rule"><b>미리 정한 기준</b> · 새 점수(8개)가 2021년 이후 동행·사건 검증에서 지금 점수(5개) 이상일 때만 교체 (결과 보기 전에 정함)<br><b>결과</b> · 낙폭과의 상관 0.42 → 0.40, 사건 확인 6/7 → 6/7 → <b>기준 미달, 홈 점수는 지금 5개 유지</b></p>
         <table class="bt">
           <tr><td class="lab muted" style="font-size:9.5pt">구간</td><td class="track muted" style="font-size:9.5pt">기존 점수 · 한 달 뒤 코스피 평균</td><td class="v" style="font-size:9.5pt;color:var(--muted);font-weight:400">평균</td><td class="p" style="font-size:9.5pt">오른 확률</td></tr>
           <tr><td class="lab">극단적 공포</td><td class="track"><div class="bar" style="width:100%;background:var(--fear2)"></div></td><td class="v">+1.2%</td><td class="p">65%</td></tr>

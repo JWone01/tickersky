@@ -1,6 +1,11 @@
 """기존 지수(5개 지표)와 새 지수(CNN 구조 참고 8개 지표)를 같은 기준으로 검증하고 비교한다.
 
-    .venv/bin/python -m backend.validate_index          # 결과를 DB(index_validation)에 저장하고 요약 출력
+    .venv/bin/python -m backend.validate_index              # 결과를 DB(index_validation)에 저장하고 요약 출력
+    .venv/bin/python -m backend.validate_index --test 2025  # 한 해만 요약해 보고 끝 (가볍게 먼저 시험)
+    .venv/bin/python -m backend.validate_index --no-save    # 검증만 하고 DB에 쓰지 않음
+
+디스크를 많이 쓰므로 서버에서는 낮은 우선순위로 뒤에서 돌린다:
+    nohup nice -n 19 ionice -c3 .venv/bin/python -m backend.validate_index > data/validate.log 2>&1 &
 
 미리 정한 규칙 (결과를 보기 전에 정함 — 결과에 맞춰 고르는 과적합을 막기 위해):
 1. 설계 기간(2015~2020)에서 새 지수의 두 변환 방식(252일 백분위 / 756일 z-점수) 중
@@ -22,20 +27,20 @@ DESIGN = ("2015-01-01", "2020-12-31")
 TEST = ("2021-01-01", None)
 
 
-def load():
+def load(breadth=None):
     m = pd.read_sql("select * from market_daily", db, parse_dates=["date"]).set_index("date")
     v1 = pd.read_sql("select * from index_daily", db, parse_dates=["date"]).set_index("date")["score"]
     bonds = pd.read_sql("select * from bond_daily", db, parse_dates=["date"]).set_index("date")
     foreign = pd.read_sql("select * from foreign_daily", db, parse_dates=["date"]).set_index("date")["foreign"]
-    return m, v1, bonds, foreign, FX.history(), krx_daily.breadth_daily()
+    return m, v1, bonds, foreign, FX.history(), breadth if breadth is not None else krx_daily.breadth_daily()
 
 
 def _split(score, kospi):
     return {"design": E.concurrent_validity(score, kospi, *DESIGN), "test": E.concurrent_validity(score, kospi, *TEST)}
 
 
-def run():
-    m, v1, bonds, foreign, fx, breadth = load()
+def run(breadth=None):
+    m, v1, bonds, foreign, fx, breadth = load(breadth)
     kospi = m["kospi_close"]
     raw2 = E.raw_v2(m, breadth, bonds, fx)
     variants = {}
@@ -107,13 +112,12 @@ def _r(x, n):
     return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(float(x), n)
 
 
-def save(res, chosen, raw2):
+def save(res, chosen, raw2, breadth):
     comps = chosen["components"]
     long = pd.concat([pd.DataFrame({"date": comps.index, "signal": k, "raw": raw2[k].reindex(comps.index).values,
                                     "score": comps[k].values}) for k, *_ in E.SIGNALS_V2])
     idx2 = pd.DataFrame({"score": chosen["score"]})
     idx2["band"] = idx2["score"].map(E.band_of)
-    breadth = krx_daily.breadth_daily()
     with db.begin() as c:
         breadth.reset_index().to_sql("breadth_daily", c, if_exists="replace", index=False)  # 서버가 장중 계산에 쓴다
         pd.DataFrame([{"json": json.dumps(res, ensure_ascii=False)}]).to_sql("index_validation", c, if_exists="replace", index=False)
@@ -122,11 +126,30 @@ def save(res, chosen, raw2):
 
 
 if __name__ == "__main__":
-    res, chosen, raw2 = run()
-    save(res, chosen, raw2)
+    import sys
+    import time
+    args = sys.argv[1:]
+    t0 = time.time()
+    log = lambda m: print(f"[{time.time() - t0:5.0f}s] {m}", flush=True)  # noqa: E731
+    if "--test" in args:  # 한 해만 요약해 보고 끝
+        y = int(args[args.index("--test") + 1])
+        log(f"시험: {y}년 요약만")
+        krx_daily.build_summary({y}, log=log)
+        b = krx_daily.breadth_daily(build=False)
+        log(f"요약 표 {len(b)}일, {y}년 마지막 줄: {b[b.index.year == y].tail(1).to_dict('records')}")
+        sys.exit(0)
+    log("1/3 전 종목 하루 요약 (연도별, 끝난 해는 건너뜀)")
+    krx_daily.build_summary(log=log)
+    breadth = krx_daily.breadth_daily(build=False)
+    log(f"2/3 검증 계산 ({len(breadth)}일)")
+    res, chosen, raw2 = run(breadth)
+    if "--no-save" not in args:
+        log("3/3 DB에 저장")
+        save(res, chosen, raw2, breadth)
     show = {k: v for k, v in res.items() if k not in ("v1", "v2")}
     print(json.dumps(show, ensure_ascii=False, indent=1))
     for key in ("v1", "v2"):
         print(key, json.dumps(res[key]["validity"], ensure_ascii=False))
         print("   사건:", [(e["name"], e["score"], e["hit"]) for e in res[key]["events"]])
         print("   한 달 뒤:", [(r["band"], r["days"], round(r["avg20"] or 0, 2), r["clear"]) for r in res[key]["backtest"]])
+    log("끝")

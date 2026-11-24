@@ -76,24 +76,61 @@ def backfill():
     print("끝", flush=True)
 
 
-def breadth_daily():
-    """하루 요약: 오른·내린 종목 수와 거래대금, 52주(252거래일) 신고가·신저가 수. 거래가 없는 종목은 뺀다."""
-    raw = pd.read_sql("select date, code, high, low, close, amount, rate from raw", RAW)
+SUMMARY = "breadth"  # krx_daily.db 안의 하루 요약 표 (작음). 원본 raw는 연도 단위로만 읽는다
+
+
+def _summarize_year(year):
+    """year 한 해의 하루 요약. 52주 신고가·신저가를 세려고 그 전 약 1년치도 같이 읽는다(전체를 한 번에 읽지 않음)."""
+    a, b = f"{year - 1}-01-01", f"{year}-12-31"
+    raw = pd.read_sql(text("select date, code, high, low, close, amount, rate from raw where date >= :a and date <= :b"),
+                      RAW, params={"a": a, "b": b})
     raw = raw[raw["close"] > 0]
+    if raw.empty:
+        return pd.DataFrame()
     hi = raw.pivot(index="date", columns="code", values="high").sort_index()
     lo = raw.pivot(index="date", columns="code", values="low").reindex(hi.index)
     prev_hi = hi.rolling(252, min_periods=200).max().shift(1)
     prev_lo = lo.where(lo > 0).rolling(252, min_periods=200).min().shift(1)
-    new_hi = (hi > prev_hi).sum(axis=1)
-    new_lo = (lo < prev_lo).sum(axis=1)
-    listed = prev_hi.notna().sum(axis=1)
     up, down = raw["rate"] > 0, raw["rate"] < 0
     g = raw.assign(adv=up, dec=down, adv_amt=raw["amount"].where(up, 0), dec_amt=raw["amount"].where(down, 0)) \
         .groupby("date")[["adv", "dec", "adv_amt", "dec_amt"]].sum()
-    out = g.assign(new_hi=new_hi, new_lo=new_lo, listed=listed)
-    out.index = pd.to_datetime(out.index)
-    out.index.name = "date"
-    return out.replace([np.inf, -np.inf], np.nan)
+    out = g.assign(new_hi=(hi > prev_hi).sum(axis=1), new_lo=(lo < prev_lo).sum(axis=1),
+                   listed=prev_hi.notna().sum(axis=1))
+    # 첫해(2014)는 앞 1년이 없어 신고가·신저가가 비는 것이 맞다 (전에도 같았음)
+    return out[out.index >= f"{year}-01-01"].replace([np.inf, -np.inf], np.nan).reset_index()
+
+
+def build_summary(years=None, log=print):
+    """연도별 요약을 채운다. 이미 끝난 해(요약 날짜 수 = 원본 날짜 수)는 건너뛰므로 두 번째부터는 거의 바로 끝난다."""
+    with RAW.connect() as c:
+        raw_n = dict(c.execute(text("select substr(date, 1, 4), count(distinct date) from raw group by 1")).all())
+        try:
+            sum_n = dict(c.execute(text(f"select substr(date, 1, 4), count(*) from {SUMMARY} group by 1")).all())
+        except Exception:
+            sum_n = {}
+    for y in sorted(int(k) for k in raw_n):
+        if years and y not in years:
+            continue
+        if sum_n.get(str(y)) == raw_n[str(y)]:
+            continue
+        t = time.time()
+        df = _summarize_year(y)
+        with RAW.begin() as c:
+            try:
+                c.execute(text(f"delete from {SUMMARY} where date >= :a and date <= :b"), {"a": f"{y}-01-01", "b": f"{y}-12-31"})
+            except Exception:
+                pass  # 표가 아직 없음
+            df.to_sql(SUMMARY, c, if_exists="append", index=False)
+        log(f"  요약 {y}: {len(df)}일, {time.time() - t:.1f}초")
+
+
+def breadth_daily(build=True):
+    """하루 요약: 오른·내린 종목 수와 거래대금, 52주(252거래일) 신고가·신저가 수. 거래가 없는 종목은 뺀다."""
+    if build:
+        build_summary()
+    out = pd.read_sql(text(f"select * from {SUMMARY} order by date"), RAW)
+    out["date"] = pd.to_datetime(out["date"])
+    return out.set_index("date")
 
 
 if __name__ == "__main__":

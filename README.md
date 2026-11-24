@@ -324,7 +324,10 @@ cp .env.sample .env      # KRX_ID, KRX_PW 입력. .env는 git에 올라가지 �
 # 3-1. (선택, KRX 계정 필요) 새 지수용 데이터: 전 종목 시세 약 1시간, 채권·외국인 1~2분, 검증 1분
 .venv/bin/python -m backend.krx_daily backfill
 .venv/bin/python -m backend.macro
-.venv/bin/python -m backend.validate_index   # 기준을 통과하면 서버가 새 지수를 홈 점수로 씀
+.venv/bin/python -m backend.validate_index --test 2025   # 먼저 한 해만 시험 (몇 초)
+# 전체 검증: 디스크를 많이 쓰므로 낮은 우선순위로 뒤에서 돌리고 로그를 조금씩 확인 (약 30초)
+nohup nice -n 19 ionice -c3 .venv/bin/python -m backend.validate_index > data/validate.log 2>&1 &
+# 기준을 통과하면 서버가 새 지수를 홈 점수로 씀. 2026-11-24 결과: 미달(낙폭 상관 0.42 → 0.40, 사건 6/7 동일) → 지금 5개 유지
 
 # 4. 실행 (터미널 두 개)
 .venv/bin/uvicorn backend.api:app --port 5281
