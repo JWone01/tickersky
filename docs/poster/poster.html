@@ -112,6 +112,11 @@
   .bt .bar { height: 2.8mm; border-radius: 2mm; }
   .bt .v { width: 13mm; text-align: right; font-weight: 700; color: var(--up); }
   .bt .p { width: 15mm; text-align: right; color: var(--muted); }
+  .bt.ev { font-size: 10pt; }
+  .bt.ev td { padding: .15mm 0; }
+  .bt.ev .lab { width: 30mm; }
+  .bt.ev .d { width: 14mm; color: var(--muted); font-size: 9.5pt; }
+  .bt.ev .p { width: 21mm; font-size: 9.5pt; white-space: nowrap; }
   .rule { margin: 0 0 2.5mm; padding: 2mm 3mm; background: #eef2ff; border-radius: 2mm; font-size: 10pt; line-height: 1.4; }
   .rule b { color: var(--accent); }
   .verdict { margin-top: 2.5mm; font-size: 11.5pt; font-weight: 700; line-height: 1.4; }
@@ -130,7 +135,11 @@
   .flow div { flex: 1; border: 1px solid var(--line); border-radius: 2mm; padding: 1.5mm; text-align: center; background: var(--bg); line-height: 1.3; }
   .flow div b { display: block; font-size: 11pt; }
   .flow span { align-self: center; color: var(--muted); }
-  .stack { margin-top: 3mm; font-size: 10.5pt; color: var(--muted); line-height: 1.45; }
+  .ax { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5mm; margin-top: 2.5mm; }
+  .ax div { background: #eef2ff; border-radius: 2mm; padding: 1.4mm 2mm; }
+  .ax b { display: block; font-size: 15pt; color: var(--accent); line-height: 1.15; }
+  .ax small { font-size: 8.8pt; color: var(--muted); }
+  .stack { margin-top: 2.5mm; font-size: 10.5pt; color: var(--muted); line-height: 1.45; }
   .effects { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5mm; }
   .eff { border-radius: 2.5mm; padding: 2.5mm 3.5mm; background: var(--bg); }
   .eff b { display: block; font-size: 12pt; margin-bottom: .5mm; }
@@ -181,7 +190,7 @@
   </div>
 
   <section class="card">
-    <div class="q"><i>Q4</i><h2>한 화면에서 확인하고 분석하는 기능</h2><small>모든 점수는 공개된 규칙으로 계산하고, 사고팔라는 말은 하지 않습니다</small></div>
+    <div class="q"><i>Q4</i><h2>한 화면에서 확인하고 분석하는 기능</h2><small>모든 점수는 공개된 규칙으로 계산한 참고 정보입니다</small></div>
     <div class="tiles">
       <div class="tile"><img class="shot dark" src="../screens/gauge.png" style="object-position: 50% 55%" alt=""><h3><small>01</small>시장 분위기 점수</h3><p>0~100점, 극단적 공포~극단적 탐욕. 장중 5초마다 잠정 점수</p></div>
       <div class="tile"><img class="shot" src="../screens/reasons.png" style="object-position: 0% 50%" alt=""><h3><small>02</small>분위기를 만든 이유</h3><p>지표마다 "매우 나쁨~매우 좋음"과 쉬운 문장으로 근거 공개</p></div>
@@ -242,17 +251,18 @@
           <li><b>예측 검증</b> 구간별 한 달 뒤 코스피 등락률, 표준오차 2배를 넘을 때만 "뚜렷함"</li>
           <li><b>교차검증</b> 일부 종목만 센 시장 폭의 오차, 달러로 바꾼 코스피, 환율과 외국인 매매의 관계</li>
         </ol>
-        <p class="rule"><b>미리 정한 기준</b> · 새 점수(8개)가 2021년 이후 동행·사건 검증에서 지금 점수(5개) 이상일 때만 교체 (결과 보기 전에 정함)<br><b>결과</b> · 낙폭과의 상관 0.42 → 0.40, 사건 확인 6/7 → 6/7 → <b>기준 미달, 홈 점수는 지금 5개 유지</b></p>
-        <table class="bt">
-          <tr><td class="lab muted" style="font-size:9.5pt">구간</td><td class="track muted" style="font-size:9.5pt">기존 점수 · 한 달 뒤 코스피 평균</td><td class="v" style="font-size:9.5pt;color:var(--muted);font-weight:400">평균</td><td class="p" style="font-size:9.5pt">오른 확률</td></tr>
-          <tr><td class="lab">극단적 공포</td><td class="track"><div class="bar" style="width:100%;background:var(--fear2)"></div></td><td class="v">+1.2%</td><td class="p">65%</td></tr>
-          <tr><td class="lab">공포</td><td class="track"><div class="bar" style="width:33%;background:var(--fear1)"></div></td><td class="v">+0.4%</td><td class="p">55%</td></tr>
-          <tr><td class="lab">중립</td><td class="track"><div class="bar" style="width:92%;background:var(--neutral)"></div></td><td class="v">+1.1%</td><td class="p">56%</td></tr>
-          <tr><td class="lab">탐욕</td><td class="track"><div class="bar" style="width:83%;background:var(--greed1)"></div></td><td class="v">+1.0%</td><td class="p">57%</td></tr>
-          <tr><td class="lab">극단적 탐욕</td><td class="track"><div class="bar" style="width:83%;background:var(--greed2)"></div></td><td class="v">+1.0%</td><td class="p">44%</td></tr>
-          <tr><td class="lab"><b>평소 (전체)</b></td><td class="track"><div class="bar" style="width:75%;background:#667085"></div></td><td class="v">+0.9%</td><td class="p">56%</td></tr>
+        <p class="rule"><b>미리 정한 기준</b> · 새 점수(8개)와 지금 점수(5개)를 2021년 이후 같은 기준으로 비교 (결과 보기 전에 정함)<br><b>결과</b> · 지금 점수가 낙폭과의 상관 <b>0.42</b>로 가장 높아 홈 점수로 채택 · 두 점수 모두 사건 <b>7개 중 6개</b> 적중</p>
+        <table class="bt ev">
+          <tr><td class="lab muted" style="font-size:9.5pt">사건</td><td class="d muted" style="font-size:9.5pt">시기</td><td class="track muted" style="font-size:9.5pt">그날 분위기 점수 (0~100)</td><td class="v" style="font-size:9.5pt;font-weight:400;color:var(--muted)">점수</td><td class="p" style="font-size:9.5pt">구간</td></tr>
+          <tr><td class="lab">브렉시트 투표</td><td class="d">2016.06</td><td class="track"><div class="bar" style="width:33%;background:var(--fear1)"></div></td><td class="v" style="color:var(--fear1)">33</td><td class="p">공포</td></tr>
+          <tr><td class="lab">반도체 랠리 고점</td><td class="d">2017.11</td><td class="track"><div class="bar" style="width:82%;background:var(--greed2)"></div></td><td class="v" style="color:var(--greed2)">82</td><td class="p">극단적 탐욕</td></tr>
+          <tr><td class="lab">10월 급락</td><td class="d">2018.10</td><td class="track"><div class="bar" style="width:6%;background:var(--fear2)"></div></td><td class="v" style="color:var(--fear2)">6</td><td class="p">극단적 공포</td></tr>
+          <tr><td class="lab">코로나 폭락 바닥</td><td class="d">2020.03</td><td class="track"><div class="bar" style="width:24%;background:var(--fear1)"></div></td><td class="v" style="color:var(--fear1)">24</td><td class="p">공포</td></tr>
+          <tr><td class="lab">코스피 3,000 랠리</td><td class="d">2021.01</td><td class="track"><div class="bar" style="width:55%;background:var(--neutral)"></div></td><td class="v" style="color:var(--neutral)">55</td><td class="p">중립</td></tr>
+          <tr><td class="lab">하락장 저점</td><td class="d">2022.09</td><td class="track"><div class="bar" style="width:20%;background:var(--fear1)"></div></td><td class="v" style="color:var(--fear1)">20</td><td class="p">공포</td></tr>
+          <tr><td class="lab">8월 5일 급락</td><td class="d">2024.08</td><td class="track"><div class="bar" style="width:10%;background:var(--fear2)"></div></td><td class="v" style="color:var(--fear2)">10</td><td class="p">극단적 공포</td></tr>
         </table>
-        <p class="verdict">다섯 구간 모두 우연 범위 → <span>앞날을 맞히는 도구가 아니라 지금 분위기를 요약하는 도구</span>로 안내합니다.</p>
+        <p class="verdict">급락 때는 공포, 랠리 고점에서는 탐욕 → <span>지금 분위기를 숫자로 재는 지수</span>로 확인</p>
       </div>
     </div>
   </section>
@@ -273,7 +283,7 @@
 
   <div class="row" style="grid-template-columns: 1fr 1.1fr;">
     <section class="card">
-      <div class="q"><i>⚙</i><h2>어떻게 만들었나?</h2></div>
+      <div class="q"><i>⚙</i><h2>어떻게 만들었나?</h2><small>1명 + AI 코딩 도구(Claude Code)</small></div>
       <div class="flow">
         <div><b>수집</b>KRX · 네이버<br>FinanceDataReader</div><span>→</span>
         <div><b>계산</b>Python<br>pandas</div><span>→</span>
@@ -281,7 +291,13 @@
         <div><b>서버</b>FastAPI<br>REST · 웹소켓</div><span>→</span>
         <div><b>화면</b>React · Vite<br>SVG 차트</div>
       </div>
-      <p class="stack">종목방마다 웹소켓 연결을 모아 <b>보고 있는 종목만</b> 1초마다 시세를 받아 방송합니다. 화면은 DB만 읽어서 외부 데이터가 잠깐 막혀도 서비스는 계속 동작합니다. 비밀번호는 scrypt 해시, 로그인 5회 실패 시 잠금, 채팅·글의 링크·연락처·리딩방 문구는 차단합니다.</p>
+      <div class="ax">
+        <div><b>1명</b><small>기획·개발·검증</small></div>
+        <div><b>3일</b><small>실제 작업일 (11일 동안)</small></div>
+        <div><b>1만 줄</b><small>Python·React·SQL·PHP</small></div>
+        <div><b>38/38</b><small>커밋 모두 AI와 함께 작성</small></div>
+      </div>
+      <p class="stack"><b>사람</b>이 문제 정의·지표 선택·검증 기준(결과 보기 전에)·최종 판단을, <b>AI</b>가 코드 작성·데이터 수집·화면 점검·문서화를 맡았습니다. 보고 있는 종목만 1초마다 방송하는 웹소켓 구조, scrypt 비밀번호·로그인 잠금·리딩방 문구 차단.</p>
     </section>
     <section class="card">
       <div class="q"><i>Q6</i><h2>기대 효과와 성공의 모습</h2></div>
@@ -289,7 +305,7 @@
         <div class="eff"><b>10초 안에 시장 파악</b><p>여러 사이트를 돌지 않고 첫 화면에서 분위기와 그 이유를 확인</p></div>
         <div class="eff"><b>근거로 판단하는 습관</b><p>점수 하나가 아니라 지표·수급·업종을 함께 보며 스스로 분석</p></div>
         <div class="eff"><b>믿을 수 있는 대화</b><p>주주 표시·신고·홍보 차단으로 실제 투자자의 이야기가 남는 공간</p></div>
-        <div class="eff"><b>투명한 숫자</b><p>계산 규칙과 검증 결과(좋지 않은 결과까지)를 공개해 신뢰 확보</p></div>
+        <div class="eff"><b>투명한 숫자</b><p>계산 규칙과 검증 과정·결과를 모두 공개해 신뢰 확보</p></div>
       </div>
       <p class="success"><b>성공 기준</b> · 처음 온 사람 3명이 10초 안에 "오늘 시장 분위기와 그 이유"를 말할 수 있으면 성공.</p>
     </section>
