@@ -6,6 +6,7 @@ import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
+import { ValidationPanel } from './validation.jsx'
 import { BoardPage, HotPostsCard, StockDiscuss } from './board.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
@@ -58,6 +59,39 @@ const PLAIN = {
   turnover: {
     name: '거래 활발함',
     text: (raw) => `요즘 거래대금이 평소의 ${Math.round(raw * 100)}% 수준이에요`,
+  },
+  // 새 지수(CNN 구조 참고)의 지표
+  strength: {
+    name: '신고가 종목',
+    text: (raw) => raw >= 0
+      ? `1년 중 가장 비싸진 종목이 가장 싸진 종목보다 많아요 (전체의 ${(raw * 100).toFixed(1)}%p 차이)`
+      : `1년 중 가장 싸진 종목이 가장 비싸진 종목보다 많아요 (전체의 ${Math.abs(raw * 100).toFixed(1)}%p 차이)`,
+  },
+  breadth_amt: {
+    name: '돈이 몰린 쪽',
+    text: (raw) => `최근 열흘 거래대금의 ${Math.round(raw * 100)}%가 오른 종목에 몰렸어요`,
+  },
+  vol_ratio: {
+    name: '시장 안정감',
+    text: (raw) => raw >= 1
+      ? `요즘 출렁임이 최근 두 달 평균보다 ${Math.round((raw - 1) * 100)}% 커졌어요`
+      : `요즘 출렁임이 최근 두 달 평균보다 ${Math.round((1 - raw) * 100)}% 작아졌어요`,
+  },
+  credit: {
+    name: '회사 돈 빌리기',
+    text: (raw) => `신용이 낮은 회사는 높은 회사보다 이자를 ${raw.toFixed(2)}%p 더 내요. 벌어질수록 불안하다는 뜻이에요`,
+  },
+  safe_haven: {
+    name: '주식 vs 채권',
+    text: (raw) => raw >= 0
+      ? `최근 한 달 주식이 국채보다 ${(raw * 100).toFixed(1)}% 더 벌었어요`
+      : `최근 한 달 국채가 주식보다 ${Math.abs(raw * 100).toFixed(1)}% 더 벌었어요 (안전한 곳으로 돈이 이동)`,
+  },
+  fx: {
+    name: '원화 가치',
+    text: (raw) => raw >= 0
+      ? `한 달 새 달러가 ${(raw * 100).toFixed(1)}% 비싸졌어요 (원화 약세, 외국인에게 불리)`
+      : `한 달 새 달러가 ${Math.abs(raw * 100).toFixed(1)}% 싸졌어요 (원화 강세, 외국인에게 유리)`,
   },
 }
 
@@ -933,6 +967,7 @@ function Backtest() {
         const max = Math.max(...d.rows.map((r) => Math.abs(r.avg20)))
         return (
           <div className="grid">
+            <ValidationPanel />
             <section className="card wide">
               <h2>분위기 점수, 앞날과 관계가 있었을까요?</h2>
               <p className="note">

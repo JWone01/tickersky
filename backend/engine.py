@@ -2,6 +2,8 @@
 
 모든 계산은 그날까지의 데이터만 쓴다(look-ahead 없음). 백테스트의 '이후 수익률'만 미래를 본다.
 """
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -81,6 +83,147 @@ def index_series(score):
     idx = pd.DataFrame({"score": score.mean(axis=1)})
     idx["band"] = idx["score"].map(band_of)
     return idx
+
+
+# ---------------------------------------------------------------- 새 지수 (CNN 공포·탐욕 지수 구조 참고)
+# CNN 7개 지표를 한국 데이터로 옮겼다. 풋/콜 비율은 KRX에서 받을 수 없어 빼고, 한국 특화 지표 2개를 더했다.
+# (키, 이름, 설명, 방향) 방향 -1이면 값이 높을수록 공포
+
+SIGNALS_V2 = [
+    ("momentum", "모멘텀", "코스피의 125일 이동평균 대비 괴리율", 1),
+    ("strength", "주가 강도", "52주 신고가 − 신저가 종목 수 ÷ 상장 종목 수, 10일 평균 (전 종목)", 1),
+    ("breadth_amt", "주가 폭", "오른 종목 거래대금 ÷ (오른+내린 종목 거래대금), 10일 평균 (전 종목)", 1),
+    ("vol_ratio", "변동성", "코스피 20일 실현 변동성 ÷ 그 50일 평균 (VIX ÷ 50일 평균 대신)", -1),
+    ("credit", "신용 금리차", "회사채 BBB- 금리 − 회사채 AA- 금리 (정크본드 금리차 대신)", -1),
+    ("safe_haven", "안전자산 수요", "코스피 20일 수익률 − 국고채 10년 20일 수익률", 1),
+    ("risk_appetite", "위험 선호", "코스닥 20일 수익률 − 코스피 20일 수익률 (한국 특화)", 1),
+    ("fx", "환율", "달러/원 20일 변화율, 원화가 약해질수록 공포 (한국 특화)", -1),
+]
+BOND_DURATION = 8.5  # 국고채 10년 수정 듀레이션 근사. 금리 변화 → 가격 수익률
+
+
+def raw_v2(m, breadth, bonds, fx):
+    """새 지표 8개의 원래 값. m=market_frame, breadth=krx_daily.breadth_daily, bonds=bond_daily, fx=fx.history."""
+    idx = m.index
+    k = m["kospi_close"]
+    b = breadth.reindex(idx)
+    bd = bonds.reindex(idx).ffill(limit=5)
+    usd = fx["USD"].reindex(idx).ffill(limit=5)
+    vol = np.log(k).diff().rolling(20).std() * np.sqrt(252)
+    bond_ret20 = -BOND_DURATION * (bd["ktb10"] - bd["ktb10"].shift(20)) / 100
+    return pd.DataFrame({
+        "momentum": k / k.rolling(125).mean() - 1,
+        "strength": ((b["new_hi"] - b["new_lo"]) / b["listed"]).rolling(10).mean(),
+        "breadth_amt": (b["adv_amt"] / (b["adv_amt"] + b["dec_amt"])).rolling(10).mean(),
+        "vol_ratio": vol / vol.rolling(50).mean(),
+        "credit": bd["bbb3"] - bd["aa3"],
+        "safe_haven": k.pct_change(20) - bond_ret20,
+        "risk_appetite": m["kosdaq_close"].pct_change(20) - k.pct_change(20),
+        "fx": usd.pct_change(20),
+    }, index=idx)
+
+
+_erf = np.vectorize(math.erf)
+
+
+def trailing_z(values, win=756, minp=250, clip=3.0):
+    """직전 win일(당일 포함) 평균·표준편차로 z-점수 → 정규분포 누적확률 × 100.
+    CNN의 '평균에서 얼마나 벗어났는지를 평소 벗어나는 정도와 비교'에 가까운 방식. 미래 값은 보지 않는다."""
+    s = pd.Series(np.asarray(values, dtype=float))
+    mu = s.rolling(win, min_periods=minp).mean()
+    sd = s.rolling(win, min_periods=minp).std()
+    z = ((s - mu) / sd).clip(-clip, clip)
+    out = 50 * (1 + _erf(z.fillna(0).values / math.sqrt(2)))
+    out[z.isna().values] = np.nan
+    return out
+
+
+def scores_from(raw, signals, method="pct"):
+    """원래 값 → 0~100. method='pct'(직전 252일 백분위, 지금 방식) 또는 'z'(직전 756일 z-점수)."""
+    score = pd.DataFrame(index=raw.index)
+    for key, _, _, direction in signals:
+        v = raw[key].values
+        if method == "z" and key == "vol_ratio":
+            v = np.log(v)  # 비율은 한쪽으로 치우쳐 로그를 먼저 씌운다
+        p = trailing_pct(v) if method == "pct" else trailing_z(v)
+        score[key] = p if direction > 0 else 100 - p
+    valid = score.notna().all(axis=1)
+    return score[valid]
+
+
+def live_v2(m, breadth, bonds, fx, today, breadth_today, method):
+    """장중 잠정 점수(새 지수). 마지막 저장일까지의 데이터에 오늘 한 줄을 붙여 같은 규칙으로 다시 계산한다.
+    today: kospi_close·kosdaq_close, breadth_today: adv·dec·adv_amt·dec_amt (신고가·신저가 수는 전날 값을 쓴다).
+    채권 금리는 하루 늦게 나오므로 전날 값을, 환율은 지금 값을 쓴다."""
+    m = m.iloc[-1100:].copy()
+    b = breadth.reindex(m.index).copy()
+    day = today["date"]
+    if day > m.index[-1]:
+        m.loc[day] = np.nan
+        b.loc[day] = np.nan
+    for k in ("kospi_close", "kosdaq_close"):
+        m.loc[m.index[-1], k] = today[k]
+    last_b = b.dropna().iloc[-1]
+    for k in ("new_hi", "new_lo", "listed"):
+        b.loc[b.index[-1], k] = last_b[k]
+    for k, v in breadth_today.items():
+        b.loc[b.index[-1], k] = v
+    raw = raw_v2(m, b, bonds, fx)
+    return raw, scores_from(raw, SIGNALS_V2, method)
+
+
+# ---------------------------------------------------------------- 동행 타당성 (지금의 공포를 제대로 재는가)
+
+# 확인할 사건: (이름, 날짜, 기대하는 쪽). 날짜 앞뒤 5거래일 안의 가장 낮은(공포)·높은(탐욕) 점수를 본다
+EVENTS = [
+    ("중국 위안화 절하 충격", "2015-08-24", "fear"),
+    ("브렉시트 투표", "2016-06-24", "fear"),
+    ("2017년 반도체 랠리 고점", "2017-11-03", "greed"),
+    ("2018년 10월 급락", "2018-10-29", "fear"),
+    ("코로나 폭락 바닥", "2020-03-19", "fear"),
+    ("코스피 3,000 돌파 랠리", "2021-01-25", "greed"),
+    ("2022년 하락장 저점", "2022-09-30", "fear"),
+    ("2024년 8월 5일 급락", "2024-08-05", "fear"),
+]
+
+
+def _spearman(a, b):
+    return float(pd.Series(a).rank().corr(pd.Series(b).rank()))
+
+
+def concurrent_validity(score, kospi, start=None, end=None):
+    """점수가 지금의 시장 상태와 같은 방향으로 움직이는지. 순위 상관(스피어만)으로 본다.
+    - 52주 고점 대비 낙폭: 깊게 빠질수록 점수가 낮아야 정상 → 양(+)의 상관
+    - 실현 변동성(20일): 출렁일수록 점수가 낮아야 정상 → 음(−)의 상관
+    - 최근 20일 수익률: 오를수록 점수가 높아야 정상 → 양(+)의 상관
+    """
+    k = kospi.reindex(score.index)
+    df = pd.DataFrame({
+        "score": score,
+        "dd": k / kospi.rolling(252, min_periods=60).max().reindex(score.index) - 1,
+        "vol": (np.log(kospi).diff().rolling(20).std() * np.sqrt(252)).reindex(score.index),
+        "ret20": kospi.pct_change(20).reindex(score.index),
+    }).dropna()
+    if start:
+        df = df[df.index >= pd.Timestamp(start)]
+    if end:
+        df = df[df.index <= pd.Timestamp(end)]
+    return {"days": int(len(df)), "corr_drawdown": round(_spearman(df["score"], df["dd"]), 3),
+            "corr_vol": round(_spearman(df["score"], df["vol"]), 3),
+            "corr_ret20": round(_spearman(df["score"], df["ret20"]), 3)}
+
+
+def event_check(score, events=EVENTS, window=5):
+    out = []
+    for name, day, side in events:
+        d = pd.Timestamp(day)
+        near = score[(score.index >= d - pd.Timedelta(days=window * 2)) & (score.index <= d + pd.Timedelta(days=window * 2))]
+        if near.empty:
+            continue
+        v = float(near.min() if side == "fear" else near.max())
+        out.append({"name": name, "date": day, "side": side, "score": round(v, 1), "band": band_of(v),
+                    "hit": bool(v < 40 if side == "fear" else v >= 60)})
+    return out
 
 
 # ---------------------------------------------------------------- 검증

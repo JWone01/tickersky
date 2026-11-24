@@ -20,7 +20,7 @@ load_env()
 app = FastAPI(title="주식날씨 TickerSky API")
 app.include_router(community_router)
 app.include_router(board.router)
-SIGNAL_KEYS = [s[0] for s in E.SIGNALS]
+SIGNAL_KEYS = [s[0] for s in E.SIGNALS]  # 기존 지수. 새 지수를 쓰게 되면 S.load가 S.keys를 바꾼다
 
 
 class State:
@@ -28,11 +28,24 @@ class State:
     refreshing = False
 
     def load(self):
-        idx = pd.read_sql("select * from index_daily", db, parse_dates=["date"]).set_index("date")
+        # 검증(validate_index)에서 새 지수가 미리 정한 기준을 통과했으면 새 지수를 홈의 점수로 쓴다
+        self.validation, self.version, self.signals_def = None, "v1", E.SIGNALS
+        try:
+            self.validation = json.loads(pd.read_sql("select json from index_validation", db)["json"].iloc[0])
+            if self.validation.get("adopt_v2"):
+                self.version, self.signals_def = "v2", E.SIGNALS_V2
+        except Exception:
+            pass
+        self.keys = [s[0] for s in self.signals_def]
+        sfx = "_v2" if self.version == "v2" else ""
+        idx = pd.read_sql(f"select * from index_daily{sfx}", db, parse_dates=["date"]).set_index("date")
         market = pd.read_sql("select * from market_daily", db, parse_dates=["date"]).set_index("date")
-        comp = pd.read_sql("select * from index_components", db, parse_dates=["date"])
-        score = comp.pivot(index="date", columns="signal", values="score")[SIGNAL_KEYS]
-        raw = comp.pivot(index="date", columns="signal", values="raw")[SIGNAL_KEYS]
+        comp = pd.read_sql(f"select * from index_components{sfx}", db, parse_dates=["date"])
+        score = comp.pivot(index="date", columns="signal", values="score")[self.keys]
+        raw = comp.pivot(index="date", columns="signal", values="raw")[self.keys]
+        if self.version == "v2":
+            self.breadth = pd.read_sql("select * from breadth_daily", db, parse_dates=["date"]).set_index("date")
+            self.bonds = pd.read_sql("select * from bond_daily", db, parse_dates=["date"]).set_index("date")
         sig = pd.read_sql("select * from stock_signals", db)
         # 설명 문장은 저장된 숫자로 다시 만든다 (문구를 고치면 파이프라인을 다시 돌리지 않아도 바로 반영)
         try:
@@ -116,7 +129,7 @@ def overview():
     hv = E.house_view(score, S.bt)
 
     comps = []
-    for key, name, desc, direction in E.SIGNALS:
+    for key, name, desc, direction in S.signals_def:
         comps.append({"key": key, "name": name, "desc": desc, "direction": direction,
                       "raw": r(S.raw[key].iloc[-1], 4), "score": r(S.score[key].iloc[-1], 1)})
 
@@ -517,7 +530,17 @@ def _live_market():
     else:
         for k, v in row.items():
             m.loc[m.index[-1], k] = v
-    raw, score = E.components(m)
+    if S.version == "v2":
+        # 새 지수는 전 종목 기준: 지금 오른·내린 종목 수와 거래대금
+        amt = listing["amount"].fillna(0)
+        up, down = listing["change_code"] == 1, listing["change_code"] == 2
+        bt = {"adv": float(up.sum()), "dec": float(down.sum()),
+              "adv_amt": float(amt[up].sum()), "dec_amt": float(amt[down].sum())}
+        raw, score = E.live_v2(S.market, S.breadth, S.bonds, fx.history(),
+                               {"date": day, "kospi_close": ks["price"], "kosdaq_close": kq["price"]},
+                               bt, S.validation["method"])
+    else:
+        raw, score = E.components(m)
     last = score.iloc[-1]
     total = float(last.mean())
     is_open = ks.get("status") == "OPEN"
@@ -527,12 +550,22 @@ def _live_market():
         "score": r(total, 1), "band": E.band_of(total),
         **{f"change_{k}": r(total - float(S.idx["score"].iloc[-n + (1 if day > S.idx.index[-1] else 0)]), 1)
            for k, n in (("1d", 2), ("1w", 6), ("1m", 21))},
-        "components": {k: r(last[k], 1) for k in SIGNAL_KEYS},
-        "raw": {k: r(raw[k].iloc[-1], 4) for k in SIGNAL_KEYS},
+        "components": {k: r(last[k], 1) for k in S.keys},
+        "raw": {k: r(raw[k].iloc[-1], 4) for k in S.keys},
         "kospi": {"close": r(ks["price"]), "change": r(ks["change"]), "change_pct": r(ks["change_pct"])},
         "kosdaq": {"close": r(kq["price"]), "change": r(kq["change"]), "change_pct": r(kq["change_pct"])},
         "source": "네이버 금융",
     }
+
+
+@app.get("/api/validation")
+def validation():
+    """기존 지수와 새 지수(CNN 구조 참고)의 동행 타당성·사건 확인·예측 검증, 시장 폭 오차, 환율 교차검증."""
+    if not S.validation:
+        raise HTTPException(404, "아직 검증 결과가 없어요 (python -m backend.validate_index)")
+    names = {k: n for k, n, *_ in E.SIGNALS_V2}
+    return {**S.validation, "version": S.version, "signals_v2": [{"key": k, "name": n, "desc": d} for k, n, d, _ in E.SIGNALS_V2],
+            "names_v2": names}
 
 
 @app.get("/api/live/market")

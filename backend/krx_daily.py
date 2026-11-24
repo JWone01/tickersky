@@ -87,14 +87,10 @@ def breadth_daily():
     new_hi = (hi > prev_hi).sum(axis=1)
     new_lo = (lo < prev_lo).sum(axis=1)
     listed = prev_hi.notna().sum(axis=1)
-    g = raw.groupby("date")
-    out = pd.DataFrame({
-        "adv": g.apply(lambda x: (x["rate"] > 0).sum()),
-        "dec": g.apply(lambda x: (x["rate"] < 0).sum()),
-        "adv_amt": g.apply(lambda x: x.loc[x["rate"] > 0, "amount"].sum()),
-        "dec_amt": g.apply(lambda x: x.loc[x["rate"] < 0, "amount"].sum()),
-        "new_hi": new_hi, "new_lo": new_lo, "listed": listed,
-    })
+    up, down = raw["rate"] > 0, raw["rate"] < 0
+    g = raw.assign(adv=up, dec=down, adv_amt=raw["amount"].where(up, 0), dec_amt=raw["amount"].where(down, 0)) \
+        .groupby("date")[["adv", "dec", "adv_amt", "dec_amt"]].sum()
+    out = g.assign(new_hi=new_hi, new_lo=new_lo, listed=listed)
     out.index = pd.to_datetime(out.index)
     out.index.name = "date"
     return out.replace([np.inf, -np.inf], np.nan)
