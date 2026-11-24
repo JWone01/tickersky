@@ -3,6 +3,7 @@
     .venv/bin/uvicorn backend.api:app --port 5281
 """
 import json
+from datetime import timedelta
 from pathlib import Path
 import threading
 import time
@@ -410,7 +411,7 @@ def _ohlc(code):
     if code in S.ohlc:
         return S.ohlc[code].set_index("date")
     try:
-        g = fdr.DataReader(code, (pd.Timestamp.today() - pd.Timedelta(days=3650)).strftime("%Y-%m-%d"))
+        g = fdr.DataReader(code, (pd.Timestamp.today() - timedelta(days=3650)).strftime("%Y-%m-%d"))
     except Exception:
         return None
     if g.empty:
@@ -606,7 +607,7 @@ def intraday(code: str, days: int = 5):
     try:
         q = realtime.naver_quotes([code]).get(code)
         day = (q or {}).get("traded_at", "")[:10].replace("-", "") or time.strftime("%Y%m%d")
-        start = (pd.Timestamp(day) - pd.Timedelta(days=days * 7 // 5 + 2)).strftime("%Y%m%d")
+        start = (pd.Timestamp(day) - timedelta(days=days * 7 // 5 + 2)).strftime("%Y%m%d")
         bars, src = realtime.minutes(code, day, start=start)
     except Exception as e:
         raise HTTPException(503, f"분 단위 시세를 불러오지 못했어요 ({e})")

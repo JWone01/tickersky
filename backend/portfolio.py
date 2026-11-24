@@ -162,7 +162,7 @@ def analyze(values, names):
     R = returns()
     have = [c for c in values if c in R.columns]
     missing = [c for c in values if c not in R.columns]
-    one_year = R.index[-1] - pd.Timedelta(days=365)
+    one_year = R.index[-1] - timedelta(days=365)
     sub = R[have]
     enough = [c for c in have if sub[c].notna().sum() >= MIN_DAYS]
     short = [c for c in have if c not in enough]

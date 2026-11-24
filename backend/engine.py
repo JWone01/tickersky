@@ -3,6 +3,7 @@
 모든 계산은 그날까지의 데이터만 쓴다(look-ahead 없음). 백테스트의 '이후 수익률'만 미래를 본다.
 """
 import math
+from datetime import timedelta
 
 import numpy as np
 import pandas as pd
@@ -217,7 +218,7 @@ def event_check(score, events=EVENTS, window=5):
     out = []
     for name, day, side in events:
         d = pd.Timestamp(day)
-        near = score[(score.index >= d - pd.Timedelta(days=window * 2)) & (score.index <= d + pd.Timedelta(days=window * 2))]
+        near = score[(score.index >= d - timedelta(days=window * 2)) & (score.index <= d + timedelta(days=window * 2))]
         if near.empty:
             continue
         v = float(near.min() if side == "fear" else near.max())

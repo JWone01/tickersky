@@ -378,6 +378,12 @@ KRX 계정이 없으면 재무·수급 점수와 홈의 참고 카드 4개가 �
 
 ---
 
+## 배포 · 데모
+
+- **데모 영상**: [docs/demo/tickersky_demo.mp4](docs/demo/tickersky_demo.mp4) (36초: 홈 → 오른 종목 → 내 주식 위험도·효율적 투자선 → 업종 → 차트 휠 확대 → 업종 뉴스 → 공통 검색 → 투자매력도). 영상의 계정·보유 종목은 시험용이고 녹화 뒤 지웠습니다.
+- **서버 하나로 실행**: `npm run build`로 `dist/`를 만들면 FastAPI가 화면까지 함께 보냅니다. `uvicorn backend.api:app --port 8000` 하나로 화면·API·웹소켓이 모두 동작합니다(개발 중에는 Vite 5280이 화면을 맡음).
+- **Docker / Render**: [Dockerfile](Dockerfile)(화면 빌드 → Python 서버), [render.yaml](render.yaml)(Render 블루프린트, 무료 플랜), [scripts/start.sh](scripts/start.sh)(DB가 없으면 처음 한 번 수집 후 서버 시작). 환경 변수 `KRX_ID`·`KRX_PW`·`ANTHROPIC_API_KEY`는 선택. 무료 플랜은 디스크가 유지되지 않아 다시 켜질 때마다 약 2분 동안 데이터를 새로 받습니다. 전 종목 13년 시세(`krx_daily.db`)는 올리지 않으므로 배포 서버에서는 포트폴리오 분석이 꺼집니다.
+
 ## 구조
 
 ```mermaid
