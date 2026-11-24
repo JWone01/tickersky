@@ -11,13 +11,13 @@ import numpy as np
 import pandas as pd
 from fastapi import Cookie, FastAPI, HTTPException
 
-from . import board, collect, dividend, engine as E, movers, news, pipeline, realtime, sectors
+from . import board, collect, dividend, engine as E, fx, movers, news, pipeline, realtime, sectors
 from .community import _holdings_of, _require_admin, hub, router as community_router, user_from_token
 from .db import engine as db
 from .env import load_env
 
 load_env()
-app = FastAPI(title="주식날씨 API")
+app = FastAPI(title="주식날씨 TickerSky API")
 app.include_router(community_router)
 app.include_router(board.router)
 SIGNAL_KEYS = [s[0] for s in E.SIGNALS]
@@ -675,6 +675,28 @@ def quotes_view(codes: str):
                     "change_pct": x["change_pct"], "open": x.get("status", "OPEN") == "OPEN",
                     "div": {k: nd.get(k) for k in ("d_day", "record", "last_buy", "confirmed")} if nd else None})
     return {"items": out, "time": time.strftime("%H:%M:%S")}
+
+
+# ---------------------------------------------------------------- 환율
+
+_fx = {"at": 0.0, "data": None}
+
+
+@app.get("/api/fx")
+def fx_view():
+    """달러·엔·유로·위안 환율과 오늘 외국인 순매수. 2분 보관."""
+    if time.time() - _fx["at"] > 120 or _fx["data"] is None:
+        foreign = None
+        if S.flows is not None and len(S.flows):
+            last = S.flows[S.flows["date"] == S.flows["date"].max()]
+            foreign = {"date": S.flows["date"].max().strftime("%Y-%m-%d"), "amount": r(last["foreign"].sum() / 1e8, 0)}
+        try:
+            _fx["data"] = fx.snapshot(foreign)
+        except Exception as e:
+            if _fx["data"] is None:
+                raise HTTPException(503, f"환율을 불러오지 못했어요 ({e})")
+        _fx["at"] = time.time()
+    return _fx["data"]
 
 
 # ---------------------------------------------------------------- 내 주식 위험도

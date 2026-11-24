@@ -5,6 +5,7 @@ import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
 import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth.jsx'
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { RiskCard } from './risk.jsx'
+import { FxCard } from './fx.jsx'
 import { BoardPage, HotPostsCard, StockDiscuss } from './board.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
@@ -107,7 +108,7 @@ export default function App() {
             </svg>
           </span>
           <div>
-            <b>주식날씨</b>
+            <b>주식날씨 <span className="brand-en">TickerSky</span></b>
             <small>오늘 증시, 맑음일까 흐림일까?</small>
           </div>
         </div>
@@ -145,6 +146,8 @@ export default function App() {
 /** 헤더 아래 지수 띠 */
 function IndexStrip({ onHome }) {
   const { data: ov } = useApi('/api/overview')
+  const fx = usePolling('/api/fx', 120000).data
+  const usd = fx?.items.find((x) => x.key === 'USD')
   const live = useLiveMarket()
   const d = live ?? ov
   if (!d) return <div className="strip" />
@@ -159,6 +162,13 @@ function IndexStrip({ onHome }) {
     <div className="strip">
       {item('코스피', d.kospi)}
       {item('코스닥', d.kosdaq)}
+      {usd && (
+        <span className="strip-item" title="1달러에 몇 원인지">
+          <small>달러 환율</small>
+          <b>{num(usd.price, 2)}</b>
+          <em className={tone(usd.change_pct)}>{arrow(usd.change_pct)} {pct(usd.change_pct)}</em>
+        </span>
+      )}
       <button className="strip-item link" onClick={onHome}>
         <small>시장 분위기</small>
         <b>{d.score.toFixed(0)}</b>
@@ -275,6 +285,7 @@ function Dashboard({ onStock, onPost }) {
   const hist = useApi(`/api/history?days=${days}`)
   const an = useApi('/api/analogs')
   const ex = usePolling('/api/extras', 60000) // 업종 등락이 장중에 바뀐다
+  const fx = usePolling('/api/fx', 120000)
 
   return (
     <Loading state={ov}>
@@ -315,6 +326,8 @@ function Dashboard({ onStock, onPost }) {
             <HotPostsCard onOpen={onPost} onMore={() => onPost(null)} />
 
             <MarketCard d={d} live={live} onStock={onStock} />
+
+            <FxCard fx={fx.data} />
 
             <RiskCard />
 

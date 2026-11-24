@@ -796,3 +796,18 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .hot-posts h2 .btn { margin-left: auto; }
 .modal.wide { width: min(640px, 100%); }
 .report-text { white-space: normal !important; text-align: left !important; max-width: 220px; overflow-wrap: anywhere; }
+
+/* 환율과 외국인 */
+.fx-card { grid-column: 1 / -1; }
+.fx-card h2 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.fx-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.fx-rows li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+.fx-name { display: flex; gap: 6px; align-items: baseline; }
+.fx-price { text-align: right; font-variant-numeric: tabular-nums; }
+.fx-price b { font-size: 17px; }
+.fx-price b small { font-size: 12px; font-weight: 400; margin-left: 1px; }
+.fx-price em { display: block; font-style: normal; font-size: 12px; }
+.fx-spark { grid-column: 1 / -1; }
+.fx-month { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.fx-note { margin: 12px 0 0; font-weight: 600; }
+.brand-en { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: .02em; margin-left: 2px; }

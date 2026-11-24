@@ -1,4 +1,4 @@
-# 주식날씨
+# 주식날씨 · TickerSky
 
 > 옛 이름: K-Sentiment
 
