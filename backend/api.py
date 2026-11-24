@@ -809,6 +809,7 @@ def my_risk(ks_session: str | None = Cookie(None)):
         sec = _sector_of(h["code"])
         by[sec] = by.get(sec, 0) + h["qty"] * price
         values[h["code"]] = h["qty"] * price
+        h["_price"], h["_sector"], h["_chg"] = price, sec, (q.get(h["code"]) or {}).get("change_pct")
     total = sum(by.values())
     secs = sorted(({"sector": k, "share": r(v / total * 100, 1)} for k, v in by.items()), key=lambda x: -x["share"])
     top = secs[0]
@@ -842,7 +843,13 @@ def my_risk(ks_session: str | None = Cookie(None)):
     m = pf.get("metrics") or {}
     if u["invest_type"] == "안정형" and (m.get("beta") or 0) >= 1.2:
         warnings.append(f"안정형으로 고르셨는데, 내 주식은 시장보다 {m['beta']:.1f}배 크게 움직여 왔어요(베타).")
-    return {**out, "count": len(hs), "sectors": secs, "level": level, "message": message, "warnings": warnings,
+    # 내 보유 목록: 평균 단가 대비 수익률, 오늘 등락, 비중 (값이 큰 순)
+    mine = sorted(({"code": h["code"], "name": names.get(h["code"], h["code"]), "qty": h["qty"], "avg": h["avg_price"],
+                    "price": h["_price"], "ret_pct": r((h["_price"] / h["avg_price"] - 1) * 100, 2) if h["avg_price"] else None,
+                    "today_pct": h["_chg"], "value": r(h["qty"] * h["_price"], 0),
+                    "share": r(h["qty"] * h["_price"] / total * 100, 1), "sector": h["_sector"], "source": h["source"]}
+                   for h in hs), key=lambda x: -x["value"])
+    return {**out, "count": len(hs), "holdings": mine, "sectors": secs, "level": level, "message": message, "warnings": warnings,
             "portfolio": pf}
 
 
@@ -908,6 +915,40 @@ def ai_briefing():
         return ai.briefing(_ai_facts())
     except Exception as e:
         raise HTTPException(503, f"AI 브리핑을 만들지 못했어요 ({e})")
+
+
+@app.get("/api/me/risk/ai")
+def my_risk_ai(ks_session: str | None = Cookie(None)):
+    """내 보유 종목에 대한 AI 코멘트 3문장. 위험도 계산 숫자만 근거로 쓰고, 비중을 바꾸라거나 사고팔라는 말은 하지 않는다."""
+    if not ai.enabled():
+        raise HTTPException(503, "AI 키가 설정되지 않았어요")
+    d = my_risk(ks_session)
+    if not d.get("holdings"):
+        raise HTTPException(400, "보유 종목을 먼저 등록해 주세요")
+    f = [{"id": "market", "label": "지금 시장 분위기", "value": f"{d['market']['score']}점 ({d['market']['band']})"}]
+    for i, h in enumerate(d["holdings"][:8]):
+        f.append({"id": f"h{i + 1}", "label": f"보유 {h['name']} ({h['sector']})",
+                  "value": f"비중 {h['share']}%, 평균 단가 대비 {h['ret_pct']:+.1f}%, 오늘 {h['today_pct'] or 0:+.2f}%"})
+    f.append({"id": "sectors", "label": "업종별 비중", "value": ", ".join(f"{x['sector']} {x['share']}%" for x in d["sectors"][:4])})
+    f.append({"id": "level", "label": "쏠림 단계 (가장 큰 업종·묶음 70% 이상 높음, 50% 이상 보통)", "value": f"{d['level']} — {d['message']}"})
+    pf = d.get("portfolio") or {}
+    if pf.get("ok"):
+        m = pf["metrics"]
+        f.append({"id": "risk", "label": "최근 1~3년 위험 숫자",
+                  "value": f"연 변동성 {m['vol'] * 100:.0f}%, 베타 {m['beta'] or 0:.2f}, 1년 최대 하락 {m['mdd_1y'] * 100:.0f}%, "
+                           f"유효 종목 수 {m['effective_n']:.1f}개(실제 {pf['count']}종목), 분산으로 줄어든 위험 {m['diversification'] * 100:.0f}%"})
+        if pf.get("groups"):
+            f.append({"id": "groups", "label": "함께 움직인 묶음 (상관계수 0.7 이상)",
+                      "value": " / ".join(f"{'·'.join(g['names'])} {g['share'] * 100:.0f}%" for g in pf["groups"])})
+        if pf.get("risk_vs_min"):
+            f.append({"id": "frontier", "label": "효율적 투자선 위 위치", "value": f"같은 종목으로 만들 수 있는 가장 낮은 위험의 {pf['risk_vs_min']:.1f}배"})
+    if d.get("invest_type"):
+        f.append({"id": "type", "label": "내 투자 성향", "value": d["invest_type"]})
+    key = json.dumps([(h["code"], h["qty"]) for h in d["holdings"]]) + str(d.get("invest_type"))
+    try:
+        return ai.portfolio_comment(f, key)
+    except Exception as e:
+        raise HTTPException(503, f"AI 코멘트를 만들지 못했어요 ({e})")
 
 
 @app.get("/api/ai/sentiment")

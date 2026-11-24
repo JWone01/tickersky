@@ -218,6 +218,41 @@ def briefing(facts):
         return data
 
 
+PF_SYSTEM = """당신은 개인 투자자의 보유 종목 상태를 쉬운 말로 풀어 주는 해설자입니다.
+
+규칙
+- 주어진 facts의 숫자만 근거로 씁니다. facts에 없는 숫자·사실·전망은 쓰지 않습니다.
+- 문장마다 근거로 쓴 fact의 id를 sources에 적습니다.
+- 사고팔라는 말, 비중을 늘리거나 줄이라는 말, 추천, 목표 주가, 예측은 절대 쓰지 않습니다. 지금 상태가 어떤지만 설명합니다.
+- 해요체, 한 문장 70자 안팎, 전문 용어는 괄호로 쉬운 말을 붙입니다.
+- 정확히 3문장: ① 보유 종목 수익·오늘 움직임 요약 ② 쏠림(업종·함께 움직인 묶음)과 위험 숫자가 뜻하는 것 ③ 지금 시장 분위기·투자 성향과 비교한 지금 상태."""
+# 비중 조절을 권하는 표현까지 막는다
+PF_BANNED = re.compile(r"비중을?\s*(늘|줄|낮추|높이|조절|조정)|줄이세요|늘리세요|정리하세요|분산하세요|교체하세요|갈아타")
+_pf_cache = {}
+
+
+def portfolio_comment(facts, key, ttl=600):
+    """내 보유 종목 AI 코멘트. 같은 보유 구성이면 10분 보관."""
+    hit = _pf_cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    by_id = {f["id"]: f for f in facts}
+    out, usage = _ask(PF_SYSTEM, "facts:\n" + json.dumps(facts, ensure_ascii=False), BRIEF_SCHEMA)
+    _log_usage("portfolio", usage, MODEL)
+    keep = []
+    got = [x for x in (out.get("sentences") or [])[:3] if isinstance(x, dict)]
+    for s in got:
+        t = str(s.get("text") or "").strip()
+        src = [by_id[i] for i in (s.get("sources") or []) if isinstance(i, str) and i in by_id]
+        if not t or not src or banned(t) or PF_BANNED.search(t):
+            continue
+        keep.append({"text": t, "sources": src})
+    data = {"sentences": keep, "model": MODEL, "provider": PROVIDER, "at": datetime.now().strftime("%H:%M"),
+            "dropped": len(got) - len(keep)}
+    _pf_cache[key] = (time.time(), data)
+    return data
+
+
 # ---------------------------------------------------------------- 뉴스 감성
 
 SENT_SYSTEM = """한국 주식 뉴스 제목을 읽고, 그 뉴스가 주식시장 투자 심리에 주는 방향을 매깁니다.

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { InvestTypePicker, useAuth } from './auth.jsx'
-import { bandOf, num, useApi } from './lib.js'
+import { bandOf, num, pct, tone, useApi } from './lib.js'
 
 const LEVEL_COLOR = { 높음: 'var(--fear-2)', 보통: 'var(--fear-1)', 낮음: 'var(--greed-1)' }
 const BAR_COLORS = ['var(--accent)', 'var(--fear-1)', 'var(--greed-1)', 'var(--neutral)']
@@ -57,6 +57,8 @@ export function RiskCard() {
         </>
       )}
       {d.warnings.map((w) => <p key={w} className="risk-warn">⚠ {w}</p>)}
+      {d.holdings?.length > 0 && <MyHoldings rows={d.holdings} />}
+      {d.holdings?.length > 0 && <AiComment holdKey={holdKey} />}
       {d.portfolio?.ok && <PortfolioView p={d.portfolio} />}
       {!d.invest_type && <p className="note">투자 성향을 고르면 내 성향에 비해 위험한지도 알려 드려요.</p>}
       {!d.level && <p className="note">종목 화면의 채팅 아래에서 보유 종목을 등록하면 업종 쏠림을 볼 수 있어요.</p>}
@@ -143,5 +145,70 @@ function FrontierChart({ p }) {
         ■ 최소분산 · ▲ 샤프 지수 최대 · ● 지금 내 조합 · 작은 점 = 각 종목
       </figcaption>
     </figure>
+  )
+}
+
+/** 내 보유 종목 목록: 평균 단가 대비 수익률, 오늘 등락, 비중 */
+function MyHoldings({ rows }) {
+  const total = rows.reduce((a, x) => a + x.value, 0)
+  const cost = rows.reduce((a, x) => a + x.qty * x.avg, 0)
+  return (
+    <div className="my-hold">
+      <h3>내 보유 종목 <small className="muted">평가금액 {num(Math.round(total / 1e4))}만원 · 전체 <b className={tone(total - cost)}>{pct(cost ? (total / cost - 1) * 100 : 0)}</b></small></h3>
+      <table className="tbl compact">
+        <thead><tr><th>종목</th><th>비중</th><th>평균 단가</th><th>현재가</th><th>수익률</th><th>오늘</th></tr></thead>
+        <tbody>
+          {rows.map((h) => (
+            <tr key={h.code}>
+              <td><a href={`#stocks/${h.code}`}><b>{h.name}</b></a><small className="muted"> {h.qty}주 · {h.sector}</small></td>
+              <td>{h.share}%</td>
+              <td>{num(h.avg)}</td>
+              <td>{num(h.price)}</td>
+              <td className={tone(h.ret_pct)}>{pct(h.ret_pct)}</td>
+              <td className={tone(h.today_pct)}>{pct(h.today_pct)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const AI_LABEL = { gemini: 'Google Gemini', openrouter: 'OpenRouter 무료 모델', anthropic: 'Claude' }
+
+/** 내 보유 종목 AI 코멘트 (누를 때만 불러온다: 무료 한도 아끼기) */
+function AiComment({ holdKey }) {
+  const status = useApi('/api/ai/status').data
+  const [asked, setAsked] = useState(null) // 누른 시점의 보유 구성
+  const res = useApi(asked ? `/api/me/risk/ai?k=${encodeURIComponent(asked)}` : null)
+  const [open, setOpen] = useState(null)
+  if (!status?.enabled) return null
+  const d = asked && asked.startsWith(holdKey) ? res.data : null
+  return (
+    <div className="ai-comment">
+      <h3>AI 코멘트 <small className="muted">내 보유 종목을 숫자로 풀어 드려요</small></h3>
+      {!asked && <button className="btn primary" onClick={() => setAsked(holdKey)}>AI 코멘트 보기</button>}
+      {asked && !d && !res.error && <p className="note">AI가 읽는 중…</p>}
+      {asked && res.error && <p className="form-err">지금은 AI 코멘트를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.
+        <button className="btn link sm" onClick={() => setAsked(`${holdKey}#${Date.now()}`)}>다시</button></p>}
+      {d && (
+        <div className="ai-brief">
+          <ol>
+            {d.sentences.map((s, i) => (
+              <li key={s.text}>
+                <p>{s.text}</p>
+                <div className="ai-src">
+                  {s.sources.map((f) => (
+                    <button key={f.id} className={open === `${i}${f.id}` ? 'on' : ''} onClick={() => setOpen(open === `${i}${f.id}` ? null : `${i}${f.id}`)}>{f.label}</button>
+                  ))}
+                </div>
+                {s.sources.map((f) => open === `${i}${f.id}` && <p key={f.id} className="ai-fact">{f.label}: <b>{f.value}</b></p>)}
+              </li>
+            ))}
+          </ol>
+          <p className="note">{d.at} · AI({AI_LABEL[d.provider] ?? 'AI'})가 위 위험도 숫자만 근거로 쓴 설명이에요. 사고팔거나 비중을 바꾸라는 권유가 아니에요.</p>
+        </div>
+      )}
+    </div>
   )
 }
