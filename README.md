@@ -188,7 +188,7 @@
 
 ## AI 기능 (Google Gemini 무료 · OpenRouter · Claude)
 
-원칙: **숫자는 계산식이, AI는 규칙으로 못 하는 일만** 합니다(뉴스 문장 읽기, 숫자를 쉬운 말로 풀기). 점수·검증·위험도·등급은 AI가 바꾸지 않습니다. AI 회사는 `.env`에 있는 키로 고릅니다: **`GEMINI_API_KEY`(무료, 카드 없음, 기본 모델 `gemini-2.5-flash-lite`)**, `OPENROUTER_API_KEY`(무료 모델, 하루 50번 제한, `openrouter/free`), `ANTHROPIC_API_KEY`(Claude, 유료, `claude-haiku-5-5`). 키가 없으면 AI 칸만 숨겨지고 나머지는 그대로 동작합니다. Gemini 무료 등급은 보낸 내용이 Google 제품 개선에 쓰일 수 있어, 뉴스 제목과 시장 숫자만 보내고 회원 정보는 보내지 않습니다. 코드: [backend/ai.py](backend/ai.py)
+원칙: **숫자는 계산식이, AI는 규칙으로 못 하는 일만** 합니다(뉴스 문장 읽기, 숫자를 쉬운 말로 풀기). 점수·검증·위험도·등급은 AI가 바꾸지 않습니다. AI 회사는 `.env`에 있는 키로 고릅니다: **`GEMINI_API_KEY`(무료, 카드 없음, 기본 모델 `gemini-3.5-flash-lite`)**, `OPENROUTER_API_KEY`(무료 모델, 하루 50번 제한, `openrouter/free`), `ANTHROPIC_API_KEY`(Claude, 유료, `claude-haiku-5-5`). 키가 없으면 AI 칸만 숨겨지고 나머지는 그대로 동작합니다. Gemini 무료 등급은 보낸 내용이 Google 제품 개선에 쓰일 수 있어, 뉴스 제목과 시장 숫자만 보내고 회원 정보는 보내지 않습니다. 코드: [backend/ai.py](backend/ai.py)
 
 | 기능 | 규칙 |
 |---|---|

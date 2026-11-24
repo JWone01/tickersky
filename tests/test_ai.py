@@ -36,7 +36,9 @@ def test_briefing_drops_unsourced_and_banned(monkeypatch):
 
 
 def test_disabled_without_key(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for env in ai.KEYS.values():
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.delenv("AI_PROVIDER", raising=False)
     assert ai.enabled() is False
 
 

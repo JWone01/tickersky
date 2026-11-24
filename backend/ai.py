@@ -7,7 +7,7 @@
 - 뉴스 감성 지표는 기존 검증 틀을 통과할 때만 점수에 넣는다(validate_sentiment).
 
 AI 회사는 .env에 있는 키로 고른다 (AI_PROVIDER로 직접 정할 수도 있다)
-- GEMINI_API_KEY      → Google Gemini (무료 등급, 카드 없음). 기본 모델 gemini-2.5-flash-lite
+- GEMINI_API_KEY      → Google Gemini (무료 등급, 카드 없음). 기본 모델 gemini-3.5-flash-lite
 - OPENROUTER_API_KEY  → OpenRouter 무료 모델 (하루 50번 제한). 기본 모델 openrouter/free
 - ANTHROPIC_API_KEY   → Claude (유료). 기본 모델 claude-haiku-5-5
 키가 하나도 없으면 enabled()가 False이고 화면은 AI 칸을 숨긴다.
@@ -34,7 +34,8 @@ from .env import load_env
 
 load_env()
 KEYS = {"gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
-DEFAULT_MODEL = {"gemini": "gemini-2.5-flash-lite", "openrouter": "openrouter/free", "anthropic": "claude-haiku-5-5"}
+GEMINI_BACKUP = os.environ.get("AI_BACKUP_MODEL", "gemini-flash-lite-latest")  # 기본 모델이 붐빌 때
+DEFAULT_MODEL = {"gemini": "gemini-3.5-flash-lite", "openrouter": "openrouter/free", "anthropic": "claude-haiku-5-5"}
 
 
 def provider():
@@ -85,16 +86,26 @@ def _ask(system, user, schema, model=None, max_tokens=4000, effort="low"):
     sys2 = system + "\n\n반드시 아래 JSON 스키마에 맞는 JSON 객체 하나만 출력합니다. 설명이나 코드 블록 표시는 쓰지 않습니다.\n" \
         + json.dumps(schema, ensure_ascii=False)
     if p == "gemini":
-        res = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            headers={"x-goog-api-key": os.environ[KEYS["gemini"]], "Content-Type": "application/json"},
-            json={"systemInstruction": {"parts": [{"text": sys2}]},
-                  "contents": [{"role": "user", "parts": [{"text": user}]}],
-                  "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2,
-                                       "maxOutputTokens": max_tokens}},
-            timeout=60)
+        # 무료 등급은 사용자가 몰리면 503(혼잡)이 잦다 → 잠깐 쉬었다 다시, 그래도 안 되면 예비 모델로
+        body_json = {"systemInstruction": {"parts": [{"text": sys2}]},
+                     "contents": [{"role": "user", "parts": [{"text": user}]}],
+                     "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2,
+                                          "maxOutputTokens": max_tokens}}
+        res = None
+        for m in dict.fromkeys([model, GEMINI_BACKUP]):
+            for wait in (0, 3, 8):
+                time.sleep(wait)
+                res = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
+                                    headers={"x-goog-api-key": os.environ[KEYS["gemini"]], "Content-Type": "application/json"},
+                                    json=body_json, timeout=60)
+                if res.status_code not in (429, 500, 503):
+                    break
+            if res.ok:
+                break
         if res.status_code == 429:
             raise RuntimeError("Gemini 무료 사용 한도에 걸렸어요. 잠시 뒤 다시 시도해요")
+        if res.status_code == 503:
+            raise RuntimeError("Gemini 서버가 붐벼요. 잠시 뒤 다시 시도해요")
         res.raise_for_status()
         d = res.json()
         cand = (d.get("candidates") or [{}])[0]

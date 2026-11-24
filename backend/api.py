@@ -849,6 +849,13 @@ def my_risk(ks_session: str | None = Cookie(None)):
 # ---------------------------------------------------------------- AI (Claude)
 # 원칙: 숫자는 계산식이, AI는 그 숫자를 쉬운 말로 푸는 일과 뉴스 문장 읽기만 한다. 사고팔라는 말은 하지 않는다.
 
+def _eok(v):
+    """억 단위 → '+1조 6,970억' / '-2조 195억' (AI가 숫자를 읽기 쉽게)"""
+    sign, a = ("+" if v > 0 else "-" if v < 0 else ""), abs(round(v))
+    jo, rest = divmod(a, 10000)
+    return f"{sign}{jo}조 {rest:,}억" if jo else f"{sign}{rest:,}억"
+
+
 def _ai_facts():
     """브리핑의 근거가 되는 숫자들. AI는 이 목록에 있는 숫자만 쓸 수 있고, 문장마다 id를 단다."""
     ov = overview()
@@ -865,7 +872,7 @@ def _ai_facts():
     if ov.get("flows"):
         t = {k2: sum(x[k2] for x in ov["flows"]) for k2 in ("foreign", "inst", "indiv")}
         f.append({"id": "flows", "label": f"투자자별 순매수 (코스피+코스닥, {ov.get('flows_date')})",
-                  "value": f"외국인 {t['foreign']:+,.0f}억, 기관 {t['inst']:+,.0f}억, 개인 {t['indiv']:+,.0f}억"})
+                  "value": f"외국인 {_eok(t['foreign'])}, 기관 {_eok(t['inst'])}, 개인 {_eok(t['indiv'])}"})
     try:
         fx = fx_view()
         usd = next(x for x in fx["items"] if x["key"] == "USD")
