@@ -471,7 +471,7 @@ function TopNews({ briefing, onStock }) {
               <ol className="rank-news scroll">
                 {d.items.map((it) => (
                   <li key={it.url}>
-                    <span className={`rk ${it.rank <= 3 ? 'top' : ''}`}>{it.rank}</span>
+                    <span className={`rk ${it.rank <= 3 ? 'hot' : ''}`}>{it.rank}</span>
                     <div>
                       <a href={it.url} target="_blank" rel="noopener noreferrer">{it.title}</a>
                       <div className="news-meta">
@@ -1277,7 +1277,7 @@ function StockDetail({ code, live, onBack, onName, onSide, side }) {
             </nav>
 
             {tab === 'chart' && <StockChart code={code} d={d} live={live} />}
-            {tab === 'attract' && <AttractPanel a={d.attract} reasons={d.signal?.reasons} />}
+            {tab === 'attract' && <AttractPanel a={d.attract} reasons={d.signal?.reasons} code={code} />}
             {tab === 'info' && (
               <dl className="facts info">
                 <dt>시장</dt><dd>{d.market === 'KOSPI' ? '코스피' : d.market === 'KOSDAQ' ? '코스닥' : '–'}</dd>
@@ -1474,11 +1474,12 @@ function usePolling(path, ms = 60000) {
   return useApi(path, [tick])
 }
 
-const NEWS_SCOPES = [['stock', null], ['group', '그룹'], ['industry', '업종'], ['disc', '공시']]
+const NEWS_SCOPES = [['stock', null], ['group', '그룹'], ['industry', '업종'], ['disc', '공시'], ['rank', '순위']]
 
 function NewsPanel({ code, name, onPick }) {
   const [scope, setScope] = useState('stock') // stock · group · industry · disc
-  const news = usePolling(scope === 'disc' ? `/api/disclosure/${code}` : `/api/news/${code}?scope=${scope}`)
+  const news = usePolling(scope === 'disc' ? `/api/disclosure/${code}`
+    : scope === 'rank' ? '/api/news/rank?size=20' : `/api/news/${code}?scope=${scope}`)
   const group = news.data?.group
   const ind = news.data?.industry
   return (
@@ -1508,6 +1509,31 @@ function NewsPanel({ code, name, onPick }) {
           ))}
         </div>
       )}
+      {scope === 'rank' && news.data && <p className="note">지금 많이 본 경제 뉴스 순위예요 ({news.data.updated} 기준). {name} 관련 뉴스는 강조돼요.</p>}
+      {scope === 'rank' ? (
+        <Loading state={news}>
+          {(d) => !d.items.every((it) => it.rank) ? <div className="state">불러오는 중…</div> : (
+            <ol className="rank-news scroll">
+              {d.items.map((it) => (
+                <li key={it.url} className={it.related.some((r) => r.code === code) ? 'mine' : ''}>
+                  <span className={`rk ${it.rank <= 3 ? 'hot' : ''}`}>{it.rank}</span>
+                  <div>
+                    <a href={it.url} target="_blank" rel="noopener noreferrer">{it.title}</a>
+                    <div className="news-meta">
+                      {it.related.map((r) => (
+                        <button key={r.code} className="co-chip" onClick={() => onPick(r.code)}>
+                          {r.name} <em className={tone(r.change_pct)}>{pct(r.change_pct, 1)}</em>
+                        </button>
+                      ))}
+                      <span>{it.office}</span><time>{ago(it.time)}</time>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Loading>
+      ) : (
       <Loading state={news}>
         {(d) => (
           <ul className="news-list scroll">
@@ -1530,6 +1556,7 @@ function NewsPanel({ code, name, onPick }) {
           </ul>
         )}
       </Loading>
+      )}
       <p className="note">1분마다 새로 불러와요. 30분 안에 올라온 소식에는 NEW가 붙어요. 출처: 네이버 금융</p>
     </div>
   )
@@ -1729,7 +1756,7 @@ function StrongWeak({ a }) {
   )
 }
 
-function AttractPanel({ a, reasons }) {
+function AttractPanel({ a, reasons, code }) {
   const [part, setPart] = useState(a?.fin ? 'fin' : 'chart')
   if (!a) {
     return <p className="note">이 종목은 투자매력도를 계산하는 대상(시가총액 상위 종목)에 들어 있지 않아요.</p>
@@ -1801,10 +1828,39 @@ function AttractPanel({ a, reasons }) {
           <ul className="brief">{reasons.map((x) => <li key={x}>{x}</li>)}</ul>
         </>
       )}
+      <AttractRank code={code} />
       <p className="note">
         점수는 시가총액 상위 종목끼리 비교한 상대 순위예요. 계산 규칙은 공개돼 있고,
         앞으로의 주가를 예측하거나 매매를 권하지 않아요.
       </p>
     </div>
+  )
+}
+
+/** 투자매력도 순위: 상위 10종목과 이 종목 앞뒤 */
+function AttractRank({ code }) {
+  const { data: d } = useApi(`/api/rank/attract?code=${code}&limit=10`)
+  if (!d) return null
+  const inTop = d.top.some((x) => x.code === code)
+  const Row = ({ x }) => (
+    <li className={x.code === code ? 'mine' : ''}>
+      <button onClick={() => { location.hash = `#stocks/${x.code}` }}>
+        <span className={`rk ${x.rank <= 3 ? 'hot' : ''}`}>{x.rank}</span>
+        <b>{x.name}</b>
+        <Grade g={x.grade} />
+        <span className="ar-score">{x.score}점</span>
+        <em className={tone(x.ret20)}>한 달 {pct(x.ret20, 1)}</em>
+      </button>
+    </li>
+  )
+  return (
+    <>
+      <h3>투자매력도 순위 <small className="muted">{d.total}종목 · {d.asof} 마감</small></h3>
+      <ol className="att-rank">
+        {d.top.map((x) => <Row key={x.code} x={x} />)}
+        {!inTop && d.near.length > 0 && <li className="gap">⋯</li>}
+        {!inTop && d.near.map((x) => <Row key={x.code} x={x} />)}
+      </ol>
+    </>
   )
 }

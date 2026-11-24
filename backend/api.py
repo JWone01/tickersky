@@ -503,6 +503,23 @@ def picks():
             "buys": pack(buys.head(15)), "sells": pack(sells.head(15)), "overheated": pack(hot.head(8))}
 
 
+@app.get("/api/rank/attract")
+def attract_rank(code: str = "", limit: int = 10):
+    """투자매력도 순위: 상위 limit개 + 이 종목과 바로 앞뒤 종목. 공개 규칙의 상대 순위이며 권유가 아니다."""
+    s = S.signals.reset_index().dropna(subset=["rank"]).sort_values("rank")
+
+    def row(x):
+        return {"rank": int(x.rank), "code": x.code, "name": x.name, "grade": x.grade,
+                "score": r(x.total_score, 0), "ret20": r(x.ret20, 1)}
+    top = [row(x) for x in s.head(min(limit, 30)).itertuples()]
+    near = []
+    if code and code in set(s["code"]):
+        i = int(s.index[s["code"] == code][0])
+        pos = s.index.get_loc(i)
+        near = [row(x) for x in s.iloc[max(0, pos - 1): pos + 2].itertuples()]
+    return {"total": int(len(s)), "top": top, "near": near, "asof": S.idx.index[-1].strftime("%Y-%m-%d")}
+
+
 # ---------------------------------------------------------------- 실시간
 
 _live = {"at": 0.0, "data": None}
