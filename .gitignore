@@ -23,3 +23,4 @@ data/.kis_token.json
 
 # 참고용 영상·이미지 (커밋하지 않음)
 ref/
+data/*.npz

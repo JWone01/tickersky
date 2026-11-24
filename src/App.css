@@ -841,3 +841,28 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .att-rank .ar-score { margin-left: auto; color: var(--muted); font-size: 13px; }
 .att-rank em { font-style: normal; font-size: 12px; width: 82px; text-align: right; }
 .rank-news li.mine { background: color-mix(in srgb, var(--fc-accent) 12%, transparent); }
+
+/* 포트폴리오 분석 (현대 포트폴리오 이론) */
+.pf { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.pf h3 { margin: 0 0 10px; font-size: 15px; }
+.pf h3 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.pf-grid > div { padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; }
+.pf-grid dt { color: var(--muted); font-size: 12px; }
+.pf-grid dd { margin: 3px 0 2px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pf-grid small { color: var(--muted); font-size: 11px; line-height: 1.35; display: block; }
+.frontier { margin: 0; }
+.frontier svg { width: 100%; max-width: 760px; height: auto; display: block; }
+.frontier text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.frontier .axis { font-size: 11px; }
+.frontier .grid { stroke: var(--line); stroke-width: 1; }
+.frontier .fl { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.frontier .st { fill: var(--muted); }
+.frontier .stl { fill: var(--text); font-size: 11px; }
+.frontier .mv { fill: var(--greed-1); }
+.frontier .ms { fill: var(--fear-1); }
+.frontier .lab { fill: var(--text); font-size: 11px; font-weight: 600; }
+.frontier .me { fill: var(--up); stroke: var(--panel); stroke-width: 2; }
+.frontier .mel { fill: var(--up); font-size: 12px; font-weight: 700; }
+.frontier figcaption { font-size: 11px; margin-top: 4px; }
+.frontier .stl, .frontier .lab, .frontier .mel { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }

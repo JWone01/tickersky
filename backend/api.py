@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from fastapi import Cookie, FastAPI, HTTPException
 
-from . import board, collect, dividend, engine as E, fx, movers, news, pipeline, realtime, sectors
+from . import board, collect, dividend, engine as E, fx, movers, news, pipeline, portfolio, realtime, sectors
 from .community import _holdings_of, _require_admin, hub, router as community_router, user_from_token
 from .db import engine as db
 from .env import load_env
@@ -792,24 +792,47 @@ def my_risk(ks_session: str | None = Cookie(None)):
         q = realtime.quotes([h["code"] for h in hs])
     except Exception:
         q = {}
-    by = {}
+    by, values = {}, {}
     for h in hs:
         price = (q.get(h["code"]) or {}).get("price") or h["avg_price"]  # 시세를 못 받으면 평균 단가로
         sec = _sector_of(h["code"])
         by[sec] = by.get(sec, 0) + h["qty"] * price
+        values[h["code"]] = h["qty"] * price
     total = sum(by.values())
     secs = sorted(({"sector": k, "share": r(v / total * 100, 1)} for k, v in by.items()), key=lambda x: -x["share"])
     top = secs[0]
-    level = "높음" if top["share"] >= CONC_HIGH else "보통" if top["share"] >= CONC_MID else "낮음"
+    lv = lambda share: "높음" if share >= CONC_HIGH else "보통" if share >= CONC_MID else "낮음"  # noqa: E731
+    level = lv(top["share"])
     message = {
         "높음": f"내 주식의 {top['share']:g}%가 {top['sector']} 업종이에요. 이 업종이 흔들리면 내 주식 전체가 크게 움직여요.",
         "보통": f"{top['sector']} 업종이 {top['share']:g}%로 비중이 큰 편이에요.",
         "낮음": "여러 업종에 고르게 나뉘어 있어요.",
     }[level]
+
+    # 현대 포트폴리오 이론: 위험 숫자, 효율적 투자선 위 내 위치, 함께 움직이는 묶음
+    lst = live_listing()
+    names = dict(zip(lst["code"], lst["name"]))
+    try:
+        pf = portfolio.analyze(values, names)
+    except Exception as e:
+        pf = {"ok": False, "error": str(e)}
+    # 업종이 달라도 실제로 함께 움직인 묶음의 비중이 더 크면 그것으로 단계를 정한다
+    g = (pf.get("groups") or [None])[0]
+    if g:
+        g_share = r(g["share"] * 100, 1)
+        rank = {"낮음": 0, "보통": 1, "높음": 2}
+        if rank[lv(g_share)] > rank[level]:
+            level = lv(g_share)
+            message = (f"{'·'.join(g['names'][:3])}{' 등' if len(g['names']) > 3 else ''}은(는) 업종이 달라도 최근 1년 함께 움직였어요"
+                       f"(상관계수 {portfolio.CORR_LINK} 이상). 이 묶음이 내 주식의 {g_share:g}%예요.")
     warnings = []
     if u["invest_type"] == "안정형" and level == "높음":
-        warnings.append("안정형으로 고르셨는데, 지금은 한 업종에 많이 몰려 있어요.")
-    return {**out, "count": len(hs), "sectors": secs, "level": level, "message": message, "warnings": warnings}
+        warnings.append("안정형으로 고르셨는데, 지금은 한 업종(또는 함께 움직이는 종목)에 많이 몰려 있어요.")
+    m = pf.get("metrics") or {}
+    if u["invest_type"] == "안정형" and (m.get("beta") or 0) >= 1.2:
+        warnings.append(f"안정형으로 고르셨는데, 내 주식은 시장보다 {m['beta']:.1f}배 크게 움직여 왔어요(베타).")
+    return {**out, "count": len(hs), "sectors": secs, "level": level, "message": message, "warnings": warnings,
+            "portfolio": pf}
 
 
 @app.get("/api/live/source")

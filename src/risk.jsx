@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { InvestTypePicker, useAuth } from './auth.jsx'
-import { bandOf, useApi } from './lib.js'
+import { bandOf, num, useApi } from './lib.js'
 
 const LEVEL_COLOR = { 높음: 'var(--fear-2)', 보통: 'var(--fear-1)', 낮음: 'var(--greed-1)' }
 const BAR_COLORS = ['var(--accent)', 'var(--fear-1)', 'var(--greed-1)', 'var(--neutral)']
@@ -57,10 +57,91 @@ export function RiskCard() {
         </>
       )}
       {d.warnings.map((w) => <p key={w} className="risk-warn">⚠ {w}</p>)}
+      {d.portfolio?.ok && <PortfolioView p={d.portfolio} />}
       {!d.invest_type && <p className="note">투자 성향을 고르면 내 성향에 비해 위험한지도 알려 드려요.</p>}
       {!d.level && <p className="note">종목 화면의 채팅 아래에서 보유 종목을 등록하면 업종 쏠림을 볼 수 있어요.</p>}
       {err && <p className="form-err">{err}</p>}
       <p className="note">투자 권유가 아니에요. 지금 상태를 알려 드리는 참고 정보예요.</p>
     </section>
+  )
+}
+
+const pc = (v, d = 1) => (v == null ? '–' : `${(v * 100).toFixed(d)}%`)
+
+/** 현대 포트폴리오 이론으로 본 내 주식: 위험 숫자 + 효율적 투자선 위 내 위치. 비중을 권하지 않는다 */
+function PortfolioView({ p }) {
+  const m = p.metrics
+  const items = [
+    ['1년 변동 폭', pc(m.vol, 0), '연 변동성. 클수록 오르내림이 큼'],
+    ['시장 따라 움직이는 정도', m.beta == null ? '–' : `${m.beta.toFixed(2)}배`, '베타. 코스피가 1% 움직일 때 내 주식이 움직인 정도'],
+    ['최근 1년 최대 하락', pc(m.mdd_1y, 0), '최대 낙폭. 고점에서 가장 크게 빠졌던 폭'],
+    ['하루 손실 가능 금액', m.var95_1d_won == null ? '–' : `${num(Math.round(m.var95_1d_won / 1e4))}만원`, `VaR 95%. 100일 중 95일은 하루 손실이 이보다 작았음 (${pc(m.var95_1d)})`],
+    ['실제 분산 효과', `${m.effective_n.toFixed(1)}종목`, `유효 종목 수(허핀달 지수). ${p.count}종목을 가졌지만 비중을 따지면 이만큼 나눈 효과`],
+    ['분산으로 줄어든 위험', pc(m.diversification, 0), '종목별 위험을 단순히 더한 것보다 줄어든 비율'],
+  ]
+  return (
+    <div className="pf">
+      <h3>포트폴리오 분석 <small className="muted">현대 포트폴리오 이론(마코위츠) · 최근 {p.window_years}년 · {p.asof.slice(5).replace('-', '.')}까지</small></h3>
+      <dl className="pf-grid">
+        {items.map(([k, v, t]) => <div key={k} title={t}><dt>{k}</dt><dd>{v}</dd><small>{t}</small></div>)}
+      </dl>
+      {p.frontier && <FrontierChart p={p} />}
+      {p.frontier && (
+        <p className="risk-msg">
+          지금 조합의 위험은 같은 종목들로 만들 수 있는 가장 낮은 위험의 <b>{p.risk_vs_min.toFixed(1)}배</b>예요.
+          {p.gap_at_same_risk != null && p.gap_at_same_risk > 0.005 &&
+            <> 지난 {p.window_years}년 기준으로, 같은 위험의 가장 효율적인 조합보다 연 수익이 <b>{(p.gap_at_same_risk * 100).toFixed(1)}%p</b> 낮았어요.</>}
+        </p>
+      )}
+      {p.groups?.length > 0 && (
+        <p className="note">함께 움직인 묶음(최근 1년 상관계수 0.7 이상): {p.groups.map((g) => `${g.names.join('·')} ${(g.share * 100).toFixed(0)}%`).join(' / ')}</p>
+      )}
+      {p.excluded?.length > 0 && <p className="note">계산에서 뺀 종목: {p.excluded.map((x) => `${x.name}(${x.why})`).join(', ')}</p>}
+      <p className="note">지난 {p.window_years}년 일별 등락률로 계산했고 앞으로도 같다는 보장은 없어요. 비중을 바꾸라는 뜻이 아니라, 지금 조합의 위치를 보여 드리는 참고 정보예요.</p>
+    </div>
+  )
+}
+
+/** 효율적 투자선: 가로 위험(연 변동성), 세로 기대수익(지난 연평균). 종목 점, 투자선, 내 위치 */
+function FrontierChart({ p }) {
+  const W = 560, H = 280, L = 46, R = 14, T = 30, B = 34
+  const all = [...p.frontier, ...p.stocks, p.me]
+  const xs = all.map((x) => x.risk), ys = all.map((x) => x.ret)
+  const x0 = Math.max(0, Math.min(...xs) * 0.9), x1 = Math.max(...xs) * 1.05
+  const yPad = (Math.max(...ys) - Math.min(...ys)) * 0.12 || 0.05
+  const y0 = Math.min(...ys) - yPad, y1 = Math.max(...ys) + yPad
+  const X = (v) => L + ((v - x0) / (x1 - x0)) * (W - L - R)
+  const Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B)
+  const ticks = (a, b, n = 4) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n)
+  const line = p.frontier.map((q, i) => `${i ? 'L' : 'M'}${X(q.risk).toFixed(1)},${Y(q.ret).toFixed(1)}`).join('')
+  return (
+    <figure className="frontier">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="효율적 투자선과 내 포트폴리오 위치">
+        {ticks(y0, y1).map((v) => (
+          <g key={`y${v}`}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} className="grid" />
+            <text x={L - 6} y={Y(v) + 4} textAnchor="end">{(v * 100).toFixed(0)}%</text></g>
+        ))}
+        {ticks(x0, x1).map((v) => <text key={`x${v}`} x={X(v)} y={H - B + 16} textAnchor="middle">{(v * 100).toFixed(0)}%</text>)}
+        <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" className="axis">위험 (연 변동성) →</text>
+        <text x={4} y={14} className="axis">↑ 수익 (지난 연평균)</text>
+        <path d={line} className="fl" />
+        {p.stocks.map((s) => (
+          <g key={s.code}><circle cx={X(s.risk)} cy={Y(s.ret)} r={3.5} className="st" />
+            {/* 오른쪽 끝 점은 이름을 왼쪽에 (잘리지 않게) */}
+            <text x={X(s.risk) > W * 0.8 ? X(s.risk) - 6 : X(s.risk) + 6} y={Y(s.ret) + (X(s.risk) > W * 0.8 ? 16 : 4)}
+              textAnchor={X(s.risk) > W * 0.8 ? 'end' : 'start'} className="stl">{s.name}</text></g>
+        ))}
+        <g><rect x={X(p.min_var.risk) - 5} y={Y(p.min_var.ret) - 5} width={10} height={10} className="mv" />
+          <text x={X(p.min_var.risk) + 8} y={Y(p.min_var.ret) + 14} className="lab">가장 낮은 위험</text></g>
+        <g><path d={`M${X(p.max_sharpe.risk)},${Y(p.max_sharpe.ret) - 7}l6,11h-12z`} className="ms" />
+          <text x={X(p.max_sharpe.risk) - 8} y={Y(p.max_sharpe.ret) - 9} textAnchor="end" className="lab">위험 대비 수익 최고</text></g>
+        <circle cx={X(p.me.risk)} cy={Y(p.me.ret)} r={7} className="me" />
+        <text x={X(p.me.risk) - 12} y={Y(p.me.ret) + 5} textAnchor="end" className="mel">지금 내 조합</text>
+      </svg>
+      <figcaption className="muted">
+        선 = 효율적 투자선(같은 종목으로 비중을 바꿔 만들 수 있는 조합 중, 같은 위험에서 지난 수익이 가장 높았던 조합들) ·
+        ■ 최소분산 · ▲ 샤프 지수 최대 · ● 지금 내 조합 · 작은 점 = 각 종목
+      </figcaption>
+    </figure>
   )
 }

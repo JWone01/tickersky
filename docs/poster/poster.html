@@ -69,6 +69,10 @@
   .tile h3 small { font-size: 9.5pt; font-weight: 800; color: var(--accent); letter-spacing: .04em; }
   .tile p { font-size: 10.5pt; color: var(--muted); line-height: 1.4; }
   .tile p b { color: var(--ink); font-weight: 700; }
+  .shot.split2 { display: grid; grid-template-columns: 45% 55%; grid-template-rows: 100%; overflow: hidden; }
+  .shot.split2 .zoom { overflow: hidden; border-right: 1px solid var(--line); min-height: 0; }
+  .shot.split2 .zoom img { width: 230%; display: block; }
+  .shot.split2 > img { width: 100%; height: 100%; min-height: 0; object-fit: contain; background: #fff; }
   .shot.split { display: grid; grid-template-columns: 42% 58%; grid-template-rows: 100%; overflow: hidden; }
   .shot.split img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-right: 1px solid var(--line); }
   .rank { min-height: 0; padding: 1.4mm 2mm; display: flex; flex-direction: column; gap: .5mm; line-height: 1.25; font-size: 8.6pt; background: #fff; }
@@ -184,7 +188,7 @@
       <div class="tile"><img class="shot" src="../screens/stock.png" style="object-position: 0% 62%" alt=""><h3><small>03</small>실시간 시세·차트</h3><p>1초·분·일·주·월 캔들, 이동평균선, 휠 확대·측정</p></div>
       <div class="tile"><img class="shot dark" src="../screens/chat.png" style="object-position: 50% 30%" alt=""><h3><small>04</small>주주 실시간 채팅</h3><p>종목방별 익명 채팅, 보유 수량·수익률 표시, 1초 방송</p></div>
       <div class="tile"><img class="shot" src="../screens/hot.png" alt=""><h3><small>05</small>커뮤니티 게시판</h3><p>자유·종목 토론, 댓글·추천·인기글, 주주 표시, 신고 3명 자동 가림</p></div>
-      <div class="tile"><div class="shot zoom"><img src="../screens/risk.png" alt=""></div><h3><small>06</small>내 주식 위험도</h3><p>보유 종목을 지금 가격×수량으로 업종별로 묶어, 가장 큰 업종이 <b>70% 이상 높음 · 50% 이상 보통 · 그 아래 낮음</b>. 안정형인데 높음이면 경고</p></div>
+      <div class="tile"><div class="shot split2"><div class="zoom"><img src="../screens/risk.png" alt=""></div><img src="../screens/frontier.png" alt="효율적 투자선"></div><h3><small>06</small>내 주식 위험도</h3><p>업종·함께 움직인 종목 비중 <b>70%↑ 높음 · 50%↑ 보통</b> + 마코위츠 <b>효율적 투자선</b> 위 내 위치, 변동성·베타·최대 낙폭·VaR·유효 종목 수</p></div>
       <div class="tile"><div class="shot split"><img src="../screens/attract.png" style="object-position: 50% 52%" alt="">
         <div class="rank">
           <b class="rk-h">등급 순위 <small>179종목 · 11.24</small></b>
