@@ -13,7 +13,8 @@ AI 회사는 .env에 있는 키로 고른다 (AI_PROVIDER로 직접 정할 수�
 키가 하나도 없으면 enabled()가 False이고 화면은 AI 칸을 숨긴다.
 
     .venv/bin/python -m backend.ai ping                                       # 키·모델이 동작하는지 한 번 확인
-    .venv/bin/python -m backend.ai sentiment-backfill --days 60 --stocks 10   # 지난 뉴스 감성 채우기
+    .venv/bin/python -m backend.ai sentiment-backfill --stocks 100 --pages 2  # 상위 100종목 최근 뉴스 감성 채우기
+    .venv/bin/python -m backend.ai validate-stocks                           # 종목 단위 검증 (그날 오른 종목에 긍정 뉴스가 많았나)
     .venv/bin/python -m backend.ai validate                                    # 뉴스 감성 지표 검증
 """
 import json
@@ -269,6 +270,8 @@ def classify(items, batch=60):
             for r in rows:
                 c.execute(text(f"insert or ignore into {SENT_TABLE} values (:id, :day, :time, :code, :title, :score, :model)"), r)
         done += len(rows)
+        if PROVIDER in ("gemini", "openrouter") and i + batch < len(todo):
+            time.sleep(4)  # 무료 등급의 분당 호출 한도를 넘지 않게
     return done
 
 
@@ -318,6 +321,39 @@ def validate_sentiment(min_news=20):
         "corr_drawdown": round(E._spearman(s, dd), 3),
         "v1_corr_drawdown": round(E._spearman(v1.reindex(common), dd), 3),
         "mixed_corr_drawdown": round(E._spearman(mixed, dd), 3),
+    }
+
+
+def validate_stocks(min_news=3):
+    """종목 단위 동행 검증: AI가 긍정이라 한 뉴스가 많은 종목이 그날 실제로 올랐나.
+    (종목, 날짜)마다 뉴스 감성 평균과 그날 등락률(KRX 등락률)을 맞춰 순위 상관과 방향 일치율을 본다.
+    뉴스가 min_news건보다 적은 (종목, 날짜)는 뺀다. 시장 전체가 오르내린 효과를 빼려고 그날 전 종목 평균 등락률을 뺀 값도 본다."""
+    from . import engine as E
+    from . import portfolio
+    _ensure_table()
+    df = pd.read_sql(text(f"select code, day, score from {SENT_TABLE} where code is not null and day != ''"), db)
+    if df.empty:
+        return {"ok": False, "why": "종목 뉴스가 아직 없어요"}
+    g = df.groupby(["code", "day"])["score"].agg(["mean", "count"]).reset_index()
+    g = g[g["count"] >= min_news]
+    R = portfolio.returns()
+    rows = []
+    for x in g.itertuples():
+        d = pd.Timestamp(x.day)
+        if d in R.index and x.code in R.columns and pd.notna(R.at[d, x.code]):
+            rows.append({"code": x.code, "day": x.day, "sent": x.mean, "n": x.count,
+                         "ret": float(R.at[d, x.code]), "excess": float(R.at[d, x.code] - R.loc[d].mean())})
+    t = pd.DataFrame(rows)
+    if len(t) < 30:
+        return {"ok": False, "pairs": int(len(t)), "why": "맞춰 볼 (종목, 날짜)가 30개 이상 필요해요"}
+    strong = t[(t["sent"].abs() >= 0.5) & (t["excess"] != 0)]
+    return {
+        "ok": True, "pairs": int(len(t)), "stocks": int(t["code"].nunique()), "days": sorted(t["day"].unique().tolist()),
+        "news": int(t["n"].sum()),
+        "corr_return": round(E._spearman(t["sent"], t["ret"]), 3),
+        "corr_excess": round(E._spearman(t["sent"], t["excess"]), 3),
+        "direction_hit": round(float(((strong["sent"] > 0) == (strong["excess"] > 0)).mean() * 100), 1) if len(strong) else None,
+        "direction_n": int(len(strong)),
     }
 
 
@@ -371,13 +407,16 @@ if __name__ == "__main__":
                                                           "required": ["answer"], "additionalProperties": False}, max_tokens=200)
         print(f"{PROVIDER} · {MODEL} → {out} (입력 {usage.input_tokens}, 출력 {usage.output_tokens} 토큰)")
     elif args and args[0] == "sentiment-backfill":
-        days = int(args[args.index("--days") + 1]) if "--days" in args else 60
-        n = int(args[args.index("--stocks") + 1]) if "--stocks" in args else 10
+        # 시가총액 상위 n종목의 최근 뉴스(종목마다 pages쪽 × 20건)를 모아 매긴다.
+        # 네이버는 날짜로 지난 뉴스를 찾을 수 없어, 대형주는 몇 쪽이면 하루 이틀치다.
+        n = int(args[args.index("--stocks") + 1]) if "--stocks" in args else 100
+        pages = int(args[args.index("--pages") + 1]) if "--pages" in args else 2
         codes = pd.read_sql("select code from stocks order by marcap desc", db)["code"].head(n).tolist()
-        pages = max(1, days // 3)  # 대형주는 하루 뉴스가 수십 건이라 한 쪽(20건)이 약 1/3일. 대략치
         t = time.time()
         done, total = collect(codes, pages=pages)
         print(f"뉴스 {total}건 중 새로 매김 {done}건, {time.time() - t:.0f}초")
+    elif args and args[0] == "validate-stocks":
+        print(json.dumps(validate_stocks(), ensure_ascii=False, indent=1))
     elif args and args[0] == "validate":
         print(json.dumps(validate_sentiment(), ensure_ascii=False, indent=1))
     else:

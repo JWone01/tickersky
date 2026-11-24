@@ -71,6 +71,7 @@
   .tile .zoom { overflow: hidden; }
   .tile .zoom img { width: 172%; display: block; }
   .tile h3 { margin: .5mm 0 0; font-size: 13.5pt; display: flex; gap: 2mm; align-items: baseline; }
+  .ai-badge { font-style: normal; font-size: 8.5pt; font-weight: 800; color: #fff; background: linear-gradient(90deg, #3b5bdb, #8b5cf6); border-radius: 1.2mm; padding: .2mm 1.6mm; }
   .tile h3 small { font-size: 9.5pt; font-weight: 800; color: var(--accent); letter-spacing: .04em; }
   .tile p { font-size: 10.5pt; color: var(--muted); line-height: 1.4; }
   .tile p b { color: var(--ink); font-weight: 700; }
@@ -202,7 +203,7 @@
     <div class="q"><i>Q4</i><h2>한 화면에서 확인하고 분석하는 기능</h2><small>모든 점수는 공개된 규칙으로 계산한 참고 정보입니다</small></div>
     <div class="tiles">
       <div class="tile"><img class="shot dark" src="../screens/gauge.png" style="object-position: 50% 55%" alt=""><h3><small>01</small>시장 분위기 점수</h3><p>0~100점, 극단적 공포~극단적 탐욕. 장중 5초마다 잠정 점수</p></div>
-      <div class="tile"><img class="shot" src="../screens/reasons.png" style="object-position: 0% 50%" alt=""><h3><small>02</small>분위기를 만든 이유</h3><p>지표마다 "매우 나쁨~매우 좋음"과 쉬운 문장으로 근거 공개</p></div>
+      <div class="tile"><img class="shot ai" src="../screens/ai_brief.png" style="object-position: 50% 12%" alt="AI 시장 브리핑"><h3><small>02</small>AI 시장 브리핑 <em class="ai-badge">AI</em></h3><p>숫자만 근거로 3문장 해설 · 근거 칩 · 권유 표현 자동 차단</p></div>
       <div class="tile"><img class="shot" src="../screens/stock.png" style="object-position: 0% 62%" alt=""><h3><small>03</small>실시간 시세·차트</h3><p>1초·분·일·주·월 캔들, 이동평균선, 휠 확대·측정</p></div>
       <div class="tile"><img class="shot dark" src="../screens/chat.png" style="object-position: 50% 30%" alt=""><h3><small>04</small>주주 실시간 채팅</h3><p>종목방별 익명 채팅, 보유 수량·수익률 표시, 1초 방송</p></div>
       <div class="tile"><img class="shot" src="../screens/hot.png" alt=""><h3><small>05</small>커뮤니티 게시판</h3><p>자유·종목 토론, 댓글·추천·인기글, 주주 표시, 신고 3명 자동 가림</p></div>
@@ -220,10 +221,10 @@
             <span style="flex:7;background:var(--greed1)">B+</span><span style="flex:20;background:var(--greed1);opacity:.75">B</span><span style="flex:48;background:var(--neutral)">C+</span><span style="flex:55;background:var(--neutral);opacity:.75">C</span><span style="flex:35;background:var(--fear1)">C−</span><span style="flex:14;background:var(--fear2)">D</span>
           </div>
         </div></div><h3><small>07</small>종목 투자매력도</h3><p>재무·차트·수급 11개 지표의 상대 순위 → A+(90점)~D(30점 미만) 8단계 등급, 점수를 올린·깎은 항목</p></div>
-      <div class="tile"><img class="shot" src="../screens/news.png" style="object-position: 50% 8%" alt=""><h3><small>08</small>뉴스·공시</h3><p>종목·계열사·같은 업종 뉴스와 공시, 많이 본 뉴스 속 종목 등락</p></div>
+      <div class="tile"><img class="shot" src="../screens/news.png" style="object-position: 50% 8%" alt=""><h3><small>08</small>뉴스·공시 <em class="ai-badge">AI</em></h3><p>종목·계열사·업종 뉴스와 공시. AI가 뉴스 제목마다 긍정·부정(−2~+2)을 매김</p></div>
     </div>
     <div class="extra">
-      <span><b>+</b> 관심종목 ☆ · 가격/배당 알림</span><span><b>+</b> 배당 D-day</span><span><b>+</b> 오른·내린 종목 목록 (최근 30거래일)</span>
+      <span><b>+</b> 분위기 이유 설명</span><span><b>+</b> 관심종목 ☆ · 가격/배당 알림</span><span><b>+</b> 배당 D-day</span><span><b>+</b> 오른·내린 종목 목록</span>
       <span><b>+</b> 업종 → 구성 종목 바로가기</span><span><b>+</b> 상단 공통 검색 · 종목별 주소</span><span><b>+</b> 휴대폰 화면</span>
     </div>
   </section>
