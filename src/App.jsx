@@ -5,6 +5,7 @@ import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
 import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth.jsx'
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { HeatmapCard, HotRoomsCard, useWide } from './home.jsx'
+import { FxPage } from './fxpage.jsx'
 import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
 import { WEATHER, WeatherIcon } from './weather.jsx'
@@ -16,6 +17,7 @@ const TABS = [
   { key: 'dash', label: '홈' },
   { key: 'board', label: '커뮤니티' },
   { key: 'stocks', label: '종목' },
+  { key: 'fx', label: '환율' },
   { key: 'backtest', label: '과거 검증' },
 ]
 
@@ -102,7 +104,8 @@ const parseHash = () => {
   const [t, c, side] = decodeURIComponent(location.hash.slice(1)).split('/')
   return {
     tab: TABS.some((x) => x.key === t) ? t : 'dash',
-    side: ['chat', 'news'].includes(side) ? side : null, // #stocks/005930/chat → 그 종목 채팅 탭으로
+    side: ['chat', 'news'].includes(side) ? side : null,
+    fx: t === 'fx' && /^(USD|JPY|EUR|CNY)$/.test(c ?? '') ? c : null, // #fx/USD → 달러 환율 화면 // #stocks/005930/chat → 그 종목 채팅 탭으로
     code: /^[0-9A-Z]{6}$/.test(c ?? '') ? c : null,
     id: t === 'board' && /^\d+$/.test(c ?? '') ? Number(c) : null,
   }
@@ -161,6 +164,7 @@ export default function App() {
         {tab === 'dash' && <Dashboard onStock={openStock} onPost={openPost} onRoom={openRoom} />}
         {tab === 'board' && <BoardPage id={route.id} onOpen={openPost} onStock={openStock} />}
         {tab === 'stocks' && <Stocks key={route.side ? `${code}-${route.side}` : 'stocks'} code={code} setCode={setStock} initialSide={route.side} />}
+        {tab === 'fx' && <FxPage code={route.fx} setCode={(k) => go('fx', k)} />}
         {tab === 'backtest' && <Backtest />}
       </main>
 
@@ -374,7 +378,7 @@ function Dashboard({ onStock, onPost, onRoom }) {
 
             <HeatmapCard onStock={onStock} />
 
-            <FxCard fx={fx.data} />
+            <FxCard fx={fx.data} onOpen={(k) => { location.hash = `#fx/${k}` }} />
 
             <RiskCard />
 

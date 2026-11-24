@@ -69,3 +69,79 @@ def snapshot(foreign_today=None):
         "foreign_today": foreign_today, "note": note,
         "source": "Yahoo Finance (FinanceDataReader), 몇 분 늦을 수 있음",
     }
+
+
+# ---------------------------------------------------------------- 환율 상세 (종목 화면처럼)
+# 실시간: 네이버 금융의 하나은행 고시 환율(하루 수백 회차, 약 1분 간격). 비공식 경로라 막히면 Yahoo 일별 값만 보인다.
+# 일·주·월봉: 위 history()(Yahoo, 종가)로 만든다. 종가만 있어서 봉의 시가는 전날 종가로 둔다.
+import requests  # noqa: E402
+
+NAVER_CODE = {"USD": "FX_USDKRW", "JPY": "FX_JPYKRW", "EUR": "FX_EURKRW", "CNY": "FX_CNYKRW"}
+UA = {"User-Agent": "Mozilla/5.0 (TickerSky learning project)"}
+_live, _intra = {}, {}
+
+
+def _f(x):
+    try:
+        return float(str(x).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def live(key):
+    """지금 고시 환율. 10초 보관."""
+    hit = _live.get(key)
+    if hit and time.time() - hit[0] < 10:
+        return hit[1]
+    d = requests.get(f"https://api.stock.naver.com/marketindex/exchange/{NAVER_CODE[key]}", headers=UA, timeout=6).json()["exchangeInfo"]
+    name, unit = next((n, u) for k, n, u in PAIRS if k == key)
+    out = {"key": key, "name": name, "unit": unit, "price": _f(d.get("closePrice")), "change": _f(d.get("fluctuations")),
+           "change_pct": _f(d.get("fluctuationsRatio")), "time": (d.get("localTradedAt") or "")[:16].replace("T", " "),
+           "round": d.get("degreeCount"), "open": d.get("marketStatus") == "OPEN", "source": "하나은행 고시 (네이버 금융)"}
+    if out["change_pct"] is not None and out["change"] is not None and out["price"]:
+        # 네이버는 등락 부호를 따로 주므로, 전날 값과 비교해 부호를 맞춘다
+        prev = _intraday_raw(key)[1]
+        if prev and out["price"] < prev:
+            out["change"], out["change_pct"] = -abs(out["change"]), -abs(out["change_pct"])
+    _live[key] = (time.time(), out)
+    return out
+
+
+def _intraday_raw(key):
+    """(오늘 고시 [(시각 'YYYY-MM-DD HH:MM', 값)], 전날 마지막 값). 30초 보관."""
+    hit = _intra.get(key)
+    if hit and time.time() - hit[0] < 30:
+        return hit[1]
+    r = requests.get("https://m.stock.naver.com/front-api/chart/pricesByPeriod", headers=UA, timeout=8,
+                     params={"reutersCode": NAVER_CODE[key], "category": "exchange", "chartInfoType": "marketindex",
+                             "scriptChartType": "day"}).json()["result"]
+    pts = [(f"{p['localDateTime'][:4]}-{p['localDateTime'][4:6]}-{p['localDateTime'][6:8]} {p['localDateTime'][8:10]}:{p['localDateTime'][10:12]}",
+            float(p["currentPrice"])) for p in r.get("priceInfos", [])]
+    val = (pts, _f(r.get("lastClosePrice")))
+    _intra[key] = (time.time(), val)
+    return val
+
+
+def intraday(key, k=1):
+    """오늘 고시 환율을 k분 봉으로. v(거래량)는 고시 횟수."""
+    pts, prev = _intraday_raw(key)
+    bars = []
+    for t, v in pts:
+        mins = int(t[11:13]) * 60 + int(t[14:16])
+        slot = mins // k * k
+        tt = f"{t[:10]} {slot // 60:02d}:{slot % 60:02d}"
+        if bars and bars[-1]["t"] == tt:
+            b = bars[-1]
+            b["h"], b["l"], b["c"], b["v"] = max(b["h"], v), min(b["l"], v), v, b["v"] + 1
+        else:
+            bars.append({"t": tt, "o": v, "h": v, "l": v, "c": v, "v": 1})
+    return {"bars": bars, "prev_close": prev}
+
+
+def daily(key, years=10):
+    """일봉(종가 기준). 시가 = 전날 종가."""
+    h = history()[key]
+    h = h[h.index >= h.index[-1] - pd.Timedelta(days=365 * years)]
+    prev = h.shift(1).bfill()
+    return [{"t": d.strftime("%Y-%m-%d"), "o": round(float(o), 2), "h": round(float(max(o, c)), 2),
+             "l": round(float(min(o, c)), 2), "c": round(float(c), 2), "v": 0} for d, o, c in zip(h.index, prev, h)]

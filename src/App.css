@@ -927,3 +927,21 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .hot-rooms small { grid-column: 2 / -1; font-size: 11px; }
 .hot-rooms em { font-style: normal; font-variant-numeric: tabular-nums; font-size: 13px; }
 @media (max-width: 760px) { .heatmap-card { grid-column: auto; } .heatmap { height: 300px; } }
+
+/* 환율 화면 (종목 화면과 같은 좌우 배치) */
+.fx-rows li.clickable { cursor: pointer; }
+.fx-rows li.clickable:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fx-list h2 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.fx-list ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.fx-list li + li { border-top: 1px solid var(--line); }
+.fx-list button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 0; background: none;
+  color: var(--text); font: inherit; padding: 12px 8px; cursor: pointer; border-radius: 8px; text-align: left; }
+.fx-list button:hover { background: var(--bg); }
+.fx-list button.on { background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
+.fx-list button small { margin-left: 6px; font-size: 11px; }
+.fx-l-price { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.fx-l-price em { font-style: normal; font-size: 12px; }
+@media (max-width: 900px) {
+  /* 환율 화면은 상세가 화면을 덮지 않고 위(상세)·아래(통화 목록)로 쌓는다 */
+  .fx-page .detail-pane.open { position: static; z-index: auto; border-radius: 14px; overflow: visible; }
+}

@@ -2,15 +2,16 @@ import { MiniLine } from './charts.jsx'
 import { num, pct, tone } from './lib.js'
 
 /** 홈: 환율과 외국인 투자자. 원화가 약해지면(환율 상승) 외국인에게 환율 손해가 생긴다 */
-export function FxCard({ fx }) {
+export function FxCard({ fx, onOpen }) {
   if (!fx) return null
   const f = fx.foreign_today
   return (
     <section className="card fx-card">
-      <h2>환율과 외국인 <small className="muted">{fx.date} · {fx.source}</small></h2>
+      <h2>환율과 외국인 <small className="muted">{fx.date} · {fx.source} · 통화를 누르면 실시간 차트</small></h2>
       <ul className="fx-rows">
         {fx.items.map((x) => (
-          <li key={x.key}>
+          <li key={x.key} className="clickable" role="button" tabIndex={0} title={`${x.name} 환율 화면으로`}
+            onClick={() => onOpen?.(x.key)} onKeyDown={(e) => e.key === 'Enter' && onOpen?.(x.key)}>
             <div className="fx-name"><b>{x.name}</b><small className="muted">{x.unit}</small></div>
             <div className="fx-price">
               <b>{num(x.price, 2)}<small>원</small></b>

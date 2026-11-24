@@ -992,6 +992,36 @@ def chat_hot(limit: int = 6, minutes: int = 60):
     return {"items": out[:limit], "minutes": minutes}
 
 
+@app.get("/api/fx/{key}")
+def fx_detail(key: str, k: int = 1):
+    """환율 상세: 지금 고시 값, 오늘 k분 봉, 최근 10년 일봉, 52주 최고·최저."""
+    key = key.upper()
+    if key not in fx.NAVER_CODE:
+        raise HTTPException(404, "USD·JPY·EUR·CNY 중에서 골라 주세요")
+    try:
+        now = fx.live(key)
+        intra = fx.intraday(key, max(1, min(k, 60)))
+    except Exception as e:
+        now, intra = None, {"bars": [], "prev_close": None, "error": str(e)}
+    days = fx.daily(key)
+    last = days[-252:]
+    return {"key": key, "live": now, "intraday": intra, "daily": days,
+            "high52": max(x["c"] for x in last), "low52": min(x["c"] for x in last),
+            "month_pct": r((days[-1]["c"] / days[-22]["c"] - 1) * 100), "year_pct": r((days[-1]["c"] / days[-252]["c"] - 1) * 100)}
+
+
+@app.get("/api/fx-live")
+def fx_live_all():
+    """네 통화의 지금 고시 값 (환율 화면 목록용, 10초 보관)."""
+    out = []
+    for key in fx.NAVER_CODE:
+        try:
+            out.append(fx.live(key))
+        except Exception:
+            pass
+    return {"items": out}
+
+
 @app.get("/api/live/source")
 def live_source():
     return {"source": realtime.source_name(), "rooms": {c: hub.viewers(c) for c in hub.rooms if hub.viewers(c)}}
