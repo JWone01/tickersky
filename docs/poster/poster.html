@@ -31,7 +31,12 @@
   .hero h1 { margin: 2mm 0 0; font-size: 56pt; line-height: 1; letter-spacing: -0.02em; font-weight: 800; }
   .hero h1 span { color: var(--coral); }
   .hero h1 .en { font-style: normal; font-size: 26pt; font-weight: 700; letter-spacing: .01em; color: var(--cream); margin-left: 5mm; vertical-align: 6pt; }
-  .hero .sub { margin: 3mm 0 0; font-size: 16.5pt; font-weight: 600; line-height: 1.35; }
+  .hero .sub { margin: 3mm 0 0; font-size: 15pt; font-weight: 600; line-height: 1.35; }
+  .wx { display: flex; gap: 2.5mm; margin-top: 3mm; }
+  .wx span { display: flex; align-items: center; gap: 1.5mm; background: rgb(255 255 255 / 8%); border-radius: 2mm; padding: 1.2mm 2.6mm 1.2mm 1.8mm; }
+  .wx svg { width: 9mm; height: 9mm; }
+  .wx b { font-size: 12pt; color: #fff; }
+  .wx small { font-size: 9pt; color: rgb(255 255 255 / 60%); }
   .stats { display: grid; grid-template-columns: repeat(2, 44mm); gap: 3mm 5mm; }
   .stats div { border-top: 1px solid rgb(255 255 255 / 25%); padding-top: 2mm; }
   .stats b { display: block; font-size: 20pt; line-height: 1.1; }
@@ -61,7 +66,7 @@
   /* 기능 타일 */
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm 4mm; }
   .tile { display: flex; flex-direction: column; gap: 1.6mm; }
-  .tile .shot { height: 32mm; }
+  .tile .shot { height: 30mm; }
   .tile .shot.dark { border-color: #333; }
   .tile .zoom { overflow: hidden; }
   .tile .zoom img { width: 172%; display: block; }
@@ -124,7 +129,7 @@
 
   /* 시장 지표 */
   .mk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; }
-  .mk .shot { height: 31mm; }
+  .mk .shot { height: 29mm; }
   .mk .zoom { overflow: hidden; }
   .mk .zoom img { width: 190%; display: block; }
   .mk h3 { margin: 1.5mm 0 .5mm; font-size: 12.5pt; }
@@ -144,6 +149,9 @@
   .eff { border-radius: 2.5mm; padding: 2.5mm 3.5mm; background: var(--bg); }
   .eff b { display: block; font-size: 12pt; margin-bottom: .5mm; }
   .eff p { font-size: 10pt; color: var(--muted); line-height: 1.35; }
+  .voice { margin: 2.5mm 0 0; padding: 2.5mm 4mm; border-left: 1.2mm solid var(--coral); background: #fff4ef; border-radius: 0 2.5mm 2.5mm 0; }
+  .voice p { margin: 0; font-size: 11pt; font-weight: 600; line-height: 1.45; }
+  .voice cite { display: block; margin-top: 1mm; font-size: 9.5pt; font-style: normal; color: var(--muted); }
   .success { margin-top: 2.5mm; font-size: 11pt; }
   .success b { color: var(--accent); }
 
@@ -157,13 +165,14 @@
     <div>
       <div class="kicker"><span>한국 주식 투자자를 위한 웹 서비스</span><span class="ph">이종원 · 단국대학교</span></div>
       <h1>Ticker<span>Sky</span><em class="en">주식날씨</em></h1>
-      <p class="sub">시장 분위기·지표·실시간 시세·투자자 대화를 한 화면에 모아,<br>확인하고 분석하는 한국 주식 투자 플랫폼</p>
+      <p class="sub">오늘 한국 증시의 날씨를 0~100점으로. 근거·실시간 시세·내 주식 위험도·투자자 대화까지 한 화면에</p>
+      <div class="wx"><span style="color:var(--fear2)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14h10a3.6 3.6 0 0 0 .5-7.2A5 5 0 0 0 7.6 6.1 4 4 0 0 0 7 14z"/><path d="M12.5 15.5l-2 3.5h3l-2 3.5"/></svg><b>천둥번개</b><small>0–20</small></span><span style="color:var(--fear1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14.5h10a3.6 3.6 0 0 0 .5-7.2A5 5 0 0 0 7.6 6.6 4 4 0 0 0 7 14.5z"/><path d="M8.5 17.5l-1 2.5M12.5 17.5l-1 2.5M16.5 17.5l-1 2.5"/></svg><b>비</b><small>20–40</small></span><span style="color:var(--neutral)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 6.9 9.2 4.4 4.4 0 0 0 7 18z"/></svg><b>흐림</b><small>40–60</small></span><span style="color:var(--greed1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><b>맑음</b><small>60–80</small></span><span style="color:var(--greed2)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/><path d="M12 9.3c1 1.1 1.6 1.9 1.6 2.9a1.6 1.6 0 0 1-3.2 0c0-.6.3-1 .7-1.4"/></svg><b>폭염</b><small>80–100</small></span></div>
     </div>
     <div class="stats">
-      <div><b>5 → 1</b><small>시장 지표 5개를 점수 하나로</small></div>
-      <div><b>2,871일</b><small>2015년부터 거래일마다 검증</small></div>
-      <div><b>2,589종목</b><small>코스피·코스닥 실시간 시세</small></div>
-      <div><b>1초</b><small>시세·차트·주주 채팅 갱신</small></div>
+      <div><b>7개 중 6개</b><small>폭락·랠리 사건을 맞게 가리킴</small></div>
+      <div><b>13년</b><small>2014~2026 전 종목으로 검증</small></div>
+      <div><b>1명 + AI</b><small>실제 작업 3일, 코드 1만 줄</small></div>
+      <div><b>테스트 51개</b><small>계산 엔진 자동 검사</small></div>
     </div>
   </header>
 
@@ -302,12 +311,13 @@
     <section class="card">
       <div class="q"><i>Q6</i><h2>기대 효과와 성공의 모습</h2></div>
       <div class="effects">
-        <div class="eff"><b>10초 안에 시장 파악</b><p>여러 사이트를 돌지 않고 첫 화면에서 분위기와 그 이유를 확인</p></div>
-        <div class="eff"><b>근거로 판단하는 습관</b><p>점수 하나가 아니라 지표·수급·업종을 함께 보며 스스로 분석</p></div>
+        <div class="eff"><b>성공 기준 · 10초 안에 시장 파악</b><p>처음 온 사람 3명이 10초 안에 오늘 분위기와 그 이유를 말할 수 있으면 성공</p></div>
         <div class="eff"><b>믿을 수 있는 대화</b><p>주주 표시·신고·홍보 차단으로 실제 투자자의 이야기가 남는 공간</p></div>
-        <div class="eff"><b>투명한 숫자</b><p>계산 규칙과 검증 과정·결과를 모두 공개해 신뢰 확보</p></div>
       </div>
-      <p class="success"><b>성공 기준</b> · 처음 온 사람 3명이 10초 안에 "오늘 시장 분위기와 그 이유"를 말할 수 있으면 성공.</p>
+      <blockquote class="voice">
+        <p>“회사에서 곁눈질로, 이동 중엔 채팅으로 편하게 써요. 뉴스를 한눈에 모아 분석해 줘서 전문가에게 듣는 느낌이에요.”</p>
+        <cite>사용자 의견 · 이전 버전을 써 본 직장인 투자자</cite>
+      </blockquote>
     </section>
   </div>
 
