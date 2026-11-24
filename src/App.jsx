@@ -6,6 +6,7 @@ import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
+import { WEATHER, WeatherIcon } from './weather.jsx'
 import { ValidationPanel } from './validation.jsx'
 import { BoardPage, HotPostsCard, StockDiscuss } from './board.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
@@ -135,14 +136,9 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="brand">
-          <span className="logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <circle cx="12" cy="12" r="4.2" />
-              <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" />
-            </svg>
-          </span>
+          <span className="logo" aria-hidden="true"><WeatherIcon kind="sun" size={20} /></span>
           <div>
-            <b>주식날씨 <span className="brand-en">TickerSky</span></b>
+            <b className="wordmark">Ticker<span>Sky</span><em>주식날씨</em></b>
             <small>오늘 증시, 맑음일까 흐림일까?</small>
           </div>
         </div>
@@ -206,7 +202,7 @@ function IndexStrip({ onHome }) {
       <button className="strip-item link" onClick={onHome}>
         <small>시장 분위기</small>
         <b>{d.score.toFixed(0)}</b>
-        <em className="band sm" style={{ background: bandOf(d.score).color }}>{d.band}</em>
+        <em className="band sm wx" style={{ background: bandOf(d.score).color }}><WeatherIcon band={d.band} size={13} />{WEATHER[d.band]?.name} · {d.band}</em>
       </button>
       {live && (
         <small className={`live strip-live ${live.open ? 'on' : ''}`}>
@@ -346,6 +342,7 @@ function Dashboard({ onStock, onPost }) {
                 <strong><CountNum value={d.score} /></strong>
                 <span className="band" style={{ background: bandOf(d.score).color }}>{d.band}</span>
               </div>
+              <p className="weather-line"><WeatherIcon band={d.band} size={22} /> 오늘의 증시 날씨: <b>{WEATHER[d.band]?.name}</b></p>
               <p className="mood">{MOOD[d.band]}</p>
               {live?.provisional && <p className="note center">장중 점수는 바뀔 수 있어요. 장이 끝나면 확정돼요.</p>}
               <div className="deltas">

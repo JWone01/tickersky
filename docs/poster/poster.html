@@ -49,6 +49,8 @@
 
   /* Q1 Q2 Q3 */
   .who { font-size: 12pt; }
+  .who-list { margin: 0; padding-left: 4.5mm; font-size: 11pt; line-height: 1.4; }
+  .who-list li { margin-bottom: .8mm; }
   .quote { margin-top: 2.5mm; padding: 3mm 4.5mm; border-left: 1.6mm solid var(--coral); background: #fbf4ef; border-radius: 0 2.5mm 2.5mm 0; font-size: 13pt; font-weight: 700; line-height: 1.4; }
   .pains { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; }
   .pain { border: 1px solid var(--line); border-radius: 2.5mm; padding: 2mm 3.5mm; }
@@ -141,7 +143,11 @@
   <div class="row" style="grid-template-columns: 1fr 1.4fr;">
     <section class="card">
       <div class="q"><i>Q1</i><h2>누가 쓸까?</h2></div>
-      <p class="who">지금의 주식 시장을 지켜보며 <b>사고팔지 고민하는 개인 투자자</b>. 잠깐 들어와 시장 상황과 내 주식을 확인하고, 같은 종목 투자자의 이야기를 듣고 싶은 사람.</p>
+      <ul class="who-list">
+        <li><b>직장인 투자자</b> · 일하는 틈틈이 몇 초 만에 "시장 날씨"를 보고, 종목방 채팅에 한마디 남기고 돌아가는 일명 <b>"월급루팡"</b> 투자자</li>
+        <li><b>사고팔지 고민하는 개인 투자자</b> · 분위기·수급·환율 근거를 한 화면에서 찾는 사람</li>
+        <li><b>주린이</b> · 어려운 용어 대신 맑음·흐림·비로 시장을 이해하고 싶은 사람</li>
+      </ul>
       <div class="q" style="margin-top:3.5mm"><i>Q3</i><h2>어떻게 풀까?</h2></div>
       <p class="quote">흩어진 시장 정보를 한곳에 모아 0~100점 분위기 점수로 요약하고, 근거 지표·실시간 시세·투자자 대화까지 한 화면에서 확인하고 분석하게 한다.</p>
     </section>
