@@ -885,3 +885,45 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .my-hold h3 small, .ai-comment h3 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
 .my-hold td a { color: inherit; text-decoration: none; }
 .my-hold td a:hover b { text-decoration: underline; }
+
+/* ---------------------------------------------------------------- 넓은 화면: 증권사 HTS형 3단 */
+@media (min-width: 1400px) {
+  .app { max-width: 1760px; }
+}
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.home-side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: thin; }
+.home-side .card { margin: 0; }
+/* 위험도 카드: 넓은 화면에서 좌우 2단 (보유 목록 | AI 코멘트, 위험 숫자 | 투자선) */
+.home .risk-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
+.home .risk-card > * { grid-column: 1 / -1; }
+.home .risk-card > .my-hold { grid-column: 1; }
+.home .risk-card > .ai-comment { grid-column: 2; }
+.home .pf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 28px; }
+.home .pf > * { grid-column: 1 / -1; }
+.home .pf > .pf-grid { grid-column: 1; grid-row: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); align-self: start; }
+.home .pf > .frontier { grid-column: 2; grid-row: 2; }
+
+/* 종목 히트맵 */
+.heatmap-card { grid-column: span 2; }
+.home .heatmap-card { grid-column: 1 / -1; }
+.heatmap-card h2 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.heatmap { position: relative; height: 380px; margin: 4px 0 8px; border-radius: 10px; overflow: hidden; background: var(--line); }
+.home .heatmap { height: 430px; }
+.hm { position: absolute; border: 1px solid var(--panel); color: #fff; font: inherit; cursor: pointer; padding: 4px; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.15; }
+.hm b { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; text-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+.hm b.lg { font-size: 15px; }
+.hm span { font-size: 11px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+.hm:hover, .hm.on { outline: 2px solid var(--text); outline-offset: -2px; z-index: 1; }
+
+/* 지금 뜨는 채팅방 */
+.hot-rooms h2 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.hot-rooms ol { list-style: none; margin: 0; padding: 0; }
+.hot-rooms li + li { border-top: 1px solid var(--line); }
+.hot-rooms button { width: 100%; display: grid; grid-template-columns: 24px 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center;
+  border: 0; background: none; color: var(--text); font: inherit; text-align: left; padding: 8px 2px; cursor: pointer; }
+.hot-rooms button:hover { background: var(--bg); }
+.hot-rooms .rk { grid-row: 1 / span 2; }
+.hot-rooms small { grid-column: 2 / -1; font-size: 11px; }
+.hot-rooms em { font-style: normal; font-variant-numeric: tabular-nums; font-size: 13px; }
+@media (max-width: 760px) { .heatmap-card { grid-column: auto; } .heatmap { height: 300px; } }

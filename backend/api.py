@@ -11,6 +11,7 @@ import time
 import FinanceDataReader as fdr
 import numpy as np
 import pandas as pd
+from sqlalchemy import text
 from fastapi import Cookie, FastAPI, HTTPException
 
 from . import ai, board, collect, dividend, engine as E, fx, movers, news, pipeline, portfolio, realtime, sectors
@@ -970,6 +971,25 @@ def _top_codes():
 
 # 30분마다 많이 본 뉴스·시가총액 상위 20종목 뉴스의 감성을 채운다 (키가 있을 때만)
 threading.Thread(target=ai.run_collector, args=(_top_codes,), daemon=True).start()
+
+
+@app.get("/api/chatrooms/hot")
+def chat_hot(limit: int = 6, minutes: int = 60):
+    """지금 뜨는 주주 채팅방: 최근 minutes분 글 수와 지금 보는 사람 수가 많은 순."""
+    since = int(time.time()) - minutes * 60
+    with db.connect() as c:
+        rows = c.execute(text("select code, count(*) n from chat_messages where created > :s and hidden = 0 "
+                              "group by code order by n desc limit 30"), {"s": since}).all()
+    lst = live_listing().set_index("code")
+    out = []
+    for code, n in rows:
+        if code not in lst.index:
+            continue
+        x = lst.loc[code]
+        out.append({"code": code, "name": x["name"], "change_pct": r(x["change_pct"]), "per_min": r(n / minutes, 1),
+                    "messages": int(n), "viewers": hub.viewers(code)})
+    out.sort(key=lambda x: (x["viewers"], x["messages"]), reverse=True)
+    return {"items": out[:limit], "minutes": minutes}
 
 
 @app.get("/api/live/source")

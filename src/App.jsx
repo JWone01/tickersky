@@ -4,6 +4,7 @@ import { AnalogChart, DialCone, HistoryChart, IsoBars, IsoPie, MiniLine, TickGau
 import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
 import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth.jsx'
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
+import { HeatmapCard, HotRoomsCard, useWide } from './home.jsx'
 import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
 import { WEATHER, WeatherIcon } from './weather.jsx'
@@ -98,9 +99,10 @@ const PLAIN = {
 
 // 주소: #dash · #board · #board/12 · #stocks/005930 · #backtest — 종목·글마다 주소가 있어 링크로 나누고 뒤로가기가 된다
 const parseHash = () => {
-  const [t, c] = decodeURIComponent(location.hash.slice(1)).split('/')
+  const [t, c, side] = decodeURIComponent(location.hash.slice(1)).split('/')
   return {
     tab: TABS.some((x) => x.key === t) ? t : 'dash',
+    side: ['chat', 'news'].includes(side) ? side : null, // #stocks/005930/chat → 그 종목 채팅 탭으로
     code: /^[0-9A-Z]{6}$/.test(c ?? '') ? c : null,
     id: t === 'board' && /^\d+$/.test(c ?? '') ? Number(c) : null,
   }
@@ -128,6 +130,7 @@ export default function App() {
   const openStock = useCallback((c) => go('stocks', c), [go])
   const setStock = useCallback((c, replace) => go('stocks', c, replace), [go])
   const openPost = useCallback((id) => go('board', id), [go])
+  const openRoom = useCallback((c) => { location.hash = `#stocks/${c}/chat` }, [])
   const tab = route.tab
   const code = tab === 'stocks' ? route.code ?? route.last : null
 
@@ -155,9 +158,9 @@ export default function App() {
       <IndexStrip key={`s${reload}`} onHome={() => go('dash')} />
 
       <main key={reload}>
-        {tab === 'dash' && <Dashboard onStock={openStock} onPost={openPost} />}
+        {tab === 'dash' && <Dashboard onStock={openStock} onPost={openPost} onRoom={openRoom} />}
         {tab === 'board' && <BoardPage id={route.id} onOpen={openPost} onStock={openStock} />}
-        {tab === 'stocks' && <Stocks code={code} setCode={setStock} />}
+        {tab === 'stocks' && <Stocks key={route.side ? `${code}-${route.side}` : 'stocks'} code={code} setCode={setStock} initialSide={route.side} />}
         {tab === 'backtest' && <Backtest />}
       </main>
 
@@ -308,7 +311,8 @@ const signed = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`
 
 /* ------------------------------------------------------------ 오늘의 시장 */
 
-function Dashboard({ onStock, onPost }) {
+function Dashboard({ onStock, onPost, onRoom }) {
+  const wide = useWide() // 1400px 이상: 가운데 시장 정보 + 오른쪽 고정 사이드바
   const ov = usePolling('/api/overview', 60000)
   const live = useLiveMarket(10000)
   const [days, setDays] = useState(250)
@@ -327,7 +331,15 @@ function Dashboard({ onStock, onPost }) {
           components: daily.components.map((c) => ({ ...c, score: live.components[c.key], raw: live.raw[c.key] })),
         } : daily
         const up = an.data ? an.data.items.filter((x) => x.fwd20 > 0).length : null
+        const sideCards = (
+          <>
+            <HotPostsCard onOpen={onPost} onMore={() => onPost(null)} />
+            <WatchCard onStock={onStock} />
+            <HotRoomsCard onRoom={onRoom} />
+          </>
+        )
         return (
+          <div className={wide ? 'home' : ''}>
           <div className="grid">
             <section className="fcard fhero">
               <span className="fcard-head">
@@ -352,17 +364,22 @@ function Dashboard({ onStock, onPost }) {
               </div>
             </section>
 
+            {wide && <MarketCard d={d} live={live} onStock={onStock} />}
+
             <TopNews briefing={d.briefing} onStock={onStock} />
 
-            <HotPostsCard onOpen={onPost} onMore={() => onPost(null)} />
+            {!wide && <HotPostsCard onOpen={onPost} onMore={() => onPost(null)} />}
 
-            <MarketCard d={d} live={live} onStock={onStock} />
+            {!wide && <MarketCard d={d} live={live} onStock={onStock} />}
+
+            <HeatmapCard onStock={onStock} />
 
             <FxCard fx={fx.data} />
 
             <RiskCard />
 
-            <WatchCard onStock={onStock} />
+            {!wide && <WatchCard onStock={onStock} />}
+            {!wide && <HotRoomsCard onRoom={onRoom} />}
 
             <section className="card wide">
               <h2>왜 이런 분위기일까요?</h2>
@@ -434,6 +451,8 @@ function Dashboard({ onStock, onPost }) {
                 )}
               </Loading>
             </section>
+          </div>
+          {wide && <aside className="home-side">{sideCards}</aside>}
           </div>
         )
       }}
@@ -1094,9 +1113,9 @@ function Change({ change, pctv }) {
 
 const SIDE_TABS = [['list', '종목 찾기'], ['chat', '실시간 채팅'], ['talk', '토론'], ['news', '뉴스·공시']]
 
-function Stocks({ code, setCode }) {
+function Stocks({ code, setCode, initialSide }) {
   const auth = useAuth()
-  const [side, setSide] = useState('list') // 오른쪽 패널: 종목 찾기 · 실시간 채팅 · 뉴스·공시
+  const [side, setSide] = useState(initialSide ?? 'list') // 오른쪽 패널: 종목 찾기 · 실시간 채팅 · 뉴스·공시
   const [open, setOpen] = useState(() => Boolean(code)) // 휴대폰: 상세 화면 열림 여부 (주소로 바로 들어오면 상세부터)
   // 시세와 채팅은 한 연결로 받아 왼쪽 차트와 오른쪽 채팅이 같이 쓴다
   const live = useLiveStock(code, auth.user?.username ?? '')
