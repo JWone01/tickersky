@@ -354,6 +354,7 @@ flowchart LR
 | `src/board.jsx` | 커뮤니티 탭, 글 보기·쓰기, 종목 '토론' 탭, 홈 '이번 주 인기글' 카드 |
 | `src/risk.jsx` | 홈 '내 주식 위험도' 카드 |
 | `sql/kstock.sql` | 과제용 MySQL DB (회원·종목·매매기록, 보유 현황 뷰, 업종 쏠림 쿼리) |
+| `php/kstock/` | 과제용 PHP 화면 (회원 목록·가입·수정·삭제, 매매기록·보유 현황·쏠림 위험도, 종목별 주주 수). XAMPP에서 실행, [설명](php/kstock/README.md) |
 | `src/watch.jsx` | 관심종목 ☆, 알림 설정 창, 알림 확인·표시, 홈 '내 관심종목' 카드 |
 | `backend/dividend.py` | 배당 공시를 읽어 다음 배당기준일(확정/예상) 계산 |
 | `backend/movers.py` | 날짜별 오른·보합·내린 종목 (오늘: 실시간, 지난 날: KRX) |
