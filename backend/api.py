@@ -11,14 +11,15 @@ import numpy as np
 import pandas as pd
 from fastapi import Cookie, FastAPI, HTTPException
 
-from . import collect, dividend, engine as E, movers, news, pipeline, realtime, sectors
-from .community import _holdings_of, hub, router as community_router, user_from_token
+from . import board, collect, dividend, engine as E, movers, news, pipeline, realtime, sectors
+from .community import _holdings_of, _require_admin, hub, router as community_router, user_from_token
 from .db import engine as db
 from .env import load_env
 
 load_env()
 app = FastAPI(title="K-Sentiment API")
 app.include_router(community_router)
+app.include_router(board.router)
 SIGNAL_KEYS = [s[0] for s in E.SIGNALS]
 
 
@@ -63,6 +64,7 @@ class State:
         self.flows = flows
         self.listing_db = stocks
         self.listing, self.listing_at = stocks, 0.0
+        board._names.update(zip(stocks["code"], stocks["name"]))  # 게시판 글의 종목 이름
         self.listing_src = "saved"  # live · krx · saved
         self.listing_time = self.idx.index[-1].strftime("%Y-%m-%d") + " 마감"
 
@@ -746,7 +748,9 @@ def live_source():
 # ---------------------------------------------------------------- 갱신
 
 @app.post("/api/refresh")
-def refresh():
+def refresh(ks_session: str | None = Cookie(None)):
+    """데이터 다시 받기(약 2분, KRX 요청이 많다). 관리자만."""
+    _require_admin(ks_session)
     if S.refreshing:
         return {"status": "running"}
 

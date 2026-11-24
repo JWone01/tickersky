@@ -5,10 +5,12 @@ import { MA_LINES, ProChart, groupDays, groupMinutes } from './prochart.jsx'
 import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth.jsx'
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { RiskCard } from './risk.jsx'
+import { BoardPage, HotPostsCard, StockDiscuss } from './board.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
 const TABS = [
   { key: 'dash', label: '홈' },
+  { key: 'board', label: '커뮤니티' },
   { key: 'stocks', label: '종목' },
   { key: 'backtest', label: '과거 검증' },
 ]
@@ -58,10 +60,14 @@ const PLAIN = {
   },
 }
 
-// 주소: #dash · #stocks/005930 · #backtest — 종목마다 주소가 있어 링크로 나누고 뒤로가기가 된다
+// 주소: #dash · #board · #board/12 · #stocks/005930 · #backtest — 종목·글마다 주소가 있어 링크로 나누고 뒤로가기가 된다
 const parseHash = () => {
   const [t, c] = decodeURIComponent(location.hash.slice(1)).split('/')
-  return { tab: TABS.some((x) => x.key === t) ? t : 'dash', code: /^[0-9A-Z]{6}$/.test(c ?? '') ? c : null }
+  return {
+    tab: TABS.some((x) => x.key === t) ? t : 'dash',
+    code: /^[0-9A-Z]{6}$/.test(c ?? '') ? c : null,
+    id: t === 'board' && /^\d+$/.test(c ?? '') ? Number(c) : null,
+  }
 }
 
 export default function App() {
@@ -85,6 +91,7 @@ export default function App() {
   }, [])
   const openStock = useCallback((c) => go('stocks', c), [go])
   const setStock = useCallback((c, replace) => go('stocks', c, replace), [go])
+  const openPost = useCallback((id) => go('board', id), [go])
   const tab = route.tab
   const code = tab === 'stocks' ? route.code ?? route.last : null
 
@@ -112,7 +119,8 @@ export default function App() {
       <IndexStrip key={`s${reload}`} onHome={() => go('dash')} />
 
       <main key={reload}>
-        {tab === 'dash' && <Dashboard onStock={openStock} />}
+        {tab === 'dash' && <Dashboard onStock={openStock} onPost={openPost} />}
+        {tab === 'board' && <BoardPage id={route.id} onOpen={openPost} onStock={openStock} />}
         {tab === 'stocks' && <Stocks code={code} setCode={setStock} />}
         {tab === 'backtest' && <Backtest />}
       </main>
@@ -121,7 +129,7 @@ export default function App() {
 
       <footer className="foot">
         시장 상황과 공개된 계산 규칙에 따른 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다.
-        투자 판단과 결과의 책임은 투자자 본인에게 있습니다. 주주 채팅의 글은 작성자 개인 의견이며 확인되지 않은 정보일 수 있습니다.
+        투자 판단과 결과의 책임은 투자자 본인에게 있습니다. 채팅과 커뮤니티 글은 작성자 개인 의견이며 확인되지 않은 정보일 수 있습니다.
         시세 출처: 한국거래소(KRX) · 실시간 시세: 네이버 금융 또는 한국투자증권.
       </footer>
     </div>
@@ -219,6 +227,7 @@ function GlobalSearch({ onPick }) {
 }
 
 function Refresh({ onDone }) {
+  const auth = useAuth()
   const { data } = useApi('/api/status')
   const [busy, setBusy] = useState(false)
 
@@ -239,7 +248,7 @@ function Refresh({ onDone }) {
   return (
     <div className="refresh">
       <span title="투자매력도·일봉·과거 검증은 이 날짜 마감 자료로 계산해요">{data ? `분석 자료 ${mmdd(data.asof)} 마감` : ''}</span>
-      <button onClick={start} disabled={busy}>{busy ? '불러오는 중…' : '새로고침'}</button>
+      {auth.user?.is_admin && <button onClick={start} disabled={busy}>{busy ? '불러오는 중…' : '새로고침'}</button>}
     </div>
   )
 }
@@ -254,7 +263,7 @@ const signed = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`
 
 /* ------------------------------------------------------------ 오늘의 시장 */
 
-function Dashboard({ onStock }) {
+function Dashboard({ onStock, onPost }) {
   const ov = usePolling('/api/overview', 60000)
   const live = useLiveMarket(10000)
   const [days, setDays] = useState(250)
@@ -297,6 +306,8 @@ function Dashboard({ onStock }) {
             </section>
 
             <TopNews briefing={d.briefing} onStock={onStock} />
+
+            <HotPostsCard onOpen={onPost} onMore={() => onPost(null)} />
 
             <MarketCard d={d} live={live} onStock={onStock} />
 
@@ -993,7 +1004,7 @@ function Change({ change, pctv }) {
   )
 }
 
-const SIDE_TABS = [['list', '종목 찾기'], ['chat', '실시간 채팅'], ['news', '뉴스·공시']]
+const SIDE_TABS = [['list', '종목 찾기'], ['chat', '실시간 채팅'], ['talk', '토론'], ['news', '뉴스·공시']]
 
 function Stocks({ code, setCode }) {
   const auth = useAuth()
@@ -1031,6 +1042,9 @@ function Stocks({ code, setCode }) {
         {side === 'list' && <StockList code={code} setCode={setCode} pick={pick} quote={live.quote} />}
         {side === 'chat' && (code
           ? <ChatPanel code={code} name={name} live={live} price={live.quote?.price} />
+          : <div className="state">종목을 먼저 골라 주세요</div>)}
+        {side === 'talk' && (code
+          ? <StockDiscuss key={code} code={code} name={name} />
           : <div className="state">종목을 먼저 골라 주세요</div>)}
         {side === 'news' && (code
           ? <NewsPanel key={code} code={code} name={name} onPick={(c) => { setCode(c) }} />
@@ -1525,6 +1539,11 @@ function ChatPanel({ code, name, live, price }) {
     jump()
   }
   const hide = (id) => fetch(`/api/admin/chat/${id}`, { method: 'DELETE' })
+  const reportChat = async (id) => {
+    if (!confirm('이 글을 신고할까요? 서로 다른 3명이 신고하면 가려져요.')) return
+    await fetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'chat', target_id: id, reason: '채팅 신고' }) })
+  }
   const perMin = live.activity.reduce((a, b) => a + b, 0)
   const myRet = h && price ? (price / h.avg_price - 1) * 100 : null
   const canWrite = auth.user && (h || isAdmin) && !editing
@@ -1556,6 +1575,9 @@ function ChatPanel({ code, name, live, price }) {
               {m.verified && <span className="vmark" title="증권사 확인">✔</span>}
               <span className="txt">{m.text}</span>
               {isAdmin && <button className="hide" onClick={() => hide(m.id)} aria-label="이 글 숨기기">숨기기</button>}
+              {auth.user && !isAdmin && !m.admin && m.anon !== live.info.me && (
+                <button className="hide" onClick={() => reportChat(m.id)} aria-label="이 글 신고">신고</button>
+              )}
             </div>
           ))}
         </div>

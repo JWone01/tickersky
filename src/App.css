@@ -756,3 +756,43 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .risk-warn { margin: 8px 0; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
   background: color-mix(in srgb, var(--fear-1) 16%, transparent); color: var(--text); }
 .invest-field { display: flex; flex-direction: column; gap: 6px; }
+
+/* 커뮤니티 · 게시판 */
+.board-card { grid-column: 1 / -1; max-width: 900px; margin: 0 auto; width: 100%; }
+.board-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.board-head h2 { margin: 0; }
+.board-tools { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px; }
+.board-tools form { flex: 1; }
+.board-tools > b { flex: 1; }
+.board-tools input, .cmt-form input, .nick-form input, .form textarea {
+  width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); color: var(--text);
+}
+.form textarea { font: inherit; resize: vertical; }
+.post-rows { list-style: none; margin: 0; padding: 0; }
+.post-rows li { border-bottom: 1px solid var(--line); }
+.post-rows button { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 11px 4px; cursor: pointer; }
+.post-rows button:hover { background: var(--bg); }
+.post-rows button:focus-visible { outline: 2px solid var(--accent); }
+.post-rows.compact button { padding: 8px 4px; }
+.pr-title { font-weight: 600; overflow-wrap: anywhere; }
+.pr-cmt { color: var(--accent); margin-left: 4px; font-size: 13px; }
+.pr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; margin: 0; }
+.pr-meta .vbadge { margin-left: 2px; }
+.stock-chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; margin-right: 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); border: 0; cursor: pointer; vertical-align: 1px; }
+.board-empty { padding: 24px 4px; text-align: center; }
+.post-view h2 { margin: 8px 0 6px; font-size: 20px; overflow-wrap: anywhere; }
+.post-body { margin: 14px 0; line-height: 1.7; overflow-wrap: anywhere; }
+.post-body p { margin: 0; }
+.post-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.muted-link { color: var(--muted) !important; }
+.cmt-rows { list-style: none; margin: 0; padding: 0; }
+.cmt-rows li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.cmt-rows .post-body { margin: 4px 0 0; }
+.cmt-form, .nick-form { display: flex; gap: 8px; margin-top: 12px; }
+.picked { display: flex; align-items: center; gap: 6px; }
+.discuss { padding: 0 14px 14px; }
+.hot-posts h2 { display: flex; align-items: baseline; gap: 8px; }
+.hot-posts h2 .btn { margin-left: auto; }
+.modal.wide { width: min(640px, 100%); }
+.report-text { white-space: normal !important; text-align: left !important; max-width: 220px; overflow-wrap: anywhere; }

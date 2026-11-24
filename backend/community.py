@@ -37,6 +37,7 @@ users = Table(
     Column("is_admin", Integer, nullable=False, default=0),
     Column("is_bot", Integer, nullable=False, default=0),  # 데모 대화용 봇. 로그인 불가
     Column("invest_type", String(3)),  # 안정형 · 중립형 · 공격형. '내 주식 위험도'에 쓴다
+    Column("nickname", String(12)),  # 게시판에 보이는 이름. 없으면 '개미-XXXX'
 )
 sessions = Table(
     "sessions", meta,
@@ -141,12 +142,12 @@ def user_from_token(token):
         return None
     with db.connect() as c:
         row = c.execute(
-            select(users.c.id, users.c.username, users.c.is_admin, users.c.invest_type)
+            select(users.c.id, users.c.username, users.c.is_admin, users.c.invest_type, users.c.nickname)
             .join(sessions, sessions.c.user_id == users.c.id)
             .where(sessions.c.token_hash == hashlib.sha256(token.encode()).hexdigest(),
                    sessions.c.expires > int(time.time()))).first()
     return ({"id": row.id, "username": row.username, "is_admin": bool(row.is_admin),
-             "invest_type": row.invest_type} if row else None)
+             "invest_type": row.invest_type, "nickname": row.nickname} if row else None)
 
 
 def _require(token):
@@ -182,8 +183,19 @@ class Credentials(BaseModel):
 InvestType = Literal["안정형", "중립형", "공격형"]
 
 
+NICK = r"^[A-Za-z0-9_가-힣]{2,12}$"
+
+
 class Signup(Credentials):
     invest_type: InvestType | None = None
+    nickname: str | None = Field(None, pattern=NICK)
+
+
+def _nick_taken(c, nickname, me=None):
+    q = select(users.c.id).where(func.lower(users.c.nickname) == nickname.lower())
+    if me:
+        q = q.where(users.c.id != me)
+    return c.execute(q).first() is not None
 
 
 @router.post("/api/auth/signup")
@@ -191,19 +203,34 @@ def signup(body: Signup, resp: Response):
     with db.begin() as c:
         if c.execute(select(users.c.id).where(users.c.username == body.username)).first():
             raise HTTPException(409, "이미 있는 아이디예요")
+        if body.nickname and _nick_taken(c, body.nickname):
+            raise HTTPException(409, "이미 쓰는 닉네임이에요")
         uid = c.execute(insert(users).values(username=body.username, pw_hash=_hash_pw(body.password),
-                                             created=int(time.time()),
-                                             invest_type=body.invest_type)).inserted_primary_key[0]
+                                             created=int(time.time()), invest_type=body.invest_type,
+                                             nickname=body.nickname)).inserted_primary_key[0]
     _set_cookie(resp, _new_session(uid))
     return {"username": body.username}
 
 
+# 같은 아이디로 10분 안에 5번 틀리면 10분 동안 로그인을 막는다 (메모리에만 보관, 서버를 다시 켜면 풀림)
+MAX_FAILS, LOCK_SEC = 5, 600
+_fails: dict[str, list[float]] = {}
+
+
 @router.post("/api/auth/login")
 def login(body: Credentials, resp: Response):
+    key = body.username.lower()
+    now = time.time()
+    recent = [t for t in _fails.get(key, []) if now - t < LOCK_SEC]
+    if len(recent) >= MAX_FAILS:
+        wait = int((LOCK_SEC - (now - recent[0])) // 60) + 1
+        raise HTTPException(429, f"비밀번호를 여러 번 틀렸어요. {wait}분 뒤에 다시 시도해 주세요")
     with db.connect() as c:
         row = c.execute(select(users).where(users.c.username == body.username)).first()
     if not row or not _check_pw(body.password, row.pw_hash):
+        _fails[key] = recent + [now]
         raise HTTPException(401, "아이디나 비밀번호가 맞지 않아요")
+    _fails.pop(key, None)
     _set_cookie(resp, _new_session(row.id))
     return {"username": row.username}
 
@@ -229,20 +256,26 @@ def me(ks_session: str | None = Cookie(None)):
     u = user_from_token(ks_session)
     if not u:
         return {"user": None}
-    return {"user": {"username": u["username"], "is_admin": u["is_admin"], "invest_type": u["invest_type"]},
+    return {"user": {"username": u["username"], "is_admin": u["is_admin"], "invest_type": u["invest_type"],
+                     "nickname": u["nickname"]},
             "holdings": list(_holdings_of(u["id"]).values()), "watch": _watch_of(u["id"])}
 
 
 class Profile(BaseModel):
-    invest_type: InvestType
+    invest_type: InvestType | None = None
+    nickname: str | None = Field(None, pattern=NICK)
 
 
 @router.put("/api/me/profile")
 def set_profile(body: Profile, ks_session: str | None = Cookie(None)):
     u = _require(ks_session)
+    vals = body.model_dump(exclude_none=True)
     with db.begin() as c:
-        c.execute(update(users).where(users.c.id == u["id"]).values(invest_type=body.invest_type))
-    return {"invest_type": body.invest_type}
+        if body.nickname and _nick_taken(c, body.nickname, u["id"]):
+            raise HTTPException(409, "이미 쓰는 닉네임이에요")
+        if vals:
+            c.execute(update(users).where(users.c.id == u["id"]).values(**vals))
+    return vals
 
 
 def holders_count(code):

@@ -29,11 +29,16 @@ export function AuthProvider({ children }) {
     ...me,
     open: setModal,
     holdingOf: (code) => me.holdings.find((h) => h.code === code),
-    login: async (mode, username, password, investType) => {
+    login: async (mode, username, password, investType, nickname) => {
       const body = { username, password }
       if (mode === 'signup' && investType) body.invest_type = investType
+      if (mode === 'signup' && nickname) body.nickname = nickname
       await call(`/api/auth/${mode}`, 'POST', body)
       await reload()
+    },
+    setNickname: async (nickname) => {
+      await call('/api/me/profile', 'PUT', { nickname })
+      setMe((m) => ({ ...m, user: { ...m.user, nickname } }))
     },
     setInvestType: async (investType) => {
       await call('/api/me/profile', 'PUT', { invest_type: investType })
@@ -125,12 +130,13 @@ function LoginModal({ onClose }) {
   const [u, setU] = useState('')
   const [p, setP] = useState('')
   const [it, setIt] = useState(null)
+  const [nick, setNick] = useState('')
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const submit = async (e) => {
     e.preventDefault()
     setBusy(true); setErr(null)
-    try { await a.login(mode, u, p, it); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+    try { await a.login(mode, u, p, it, nick.trim()); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   return (
     <Modal title={mode === 'login' ? '로그인' : '회원가입'} onClose={onClose}>
@@ -138,6 +144,11 @@ function LoginModal({ onClose }) {
         <label>아이디<input value={u} onChange={(e) => setU(e.target.value)} autoComplete="username" required minLength={3} maxLength={20} /></label>
         <label>비밀번호<input type="password" value={p} onChange={(e) => setP(e.target.value)}
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8} /></label>
+        {mode === 'signup' && (
+          <label>닉네임 <small className="muted">선택 · 커뮤니티 글에 보이는 이름 (2~12자)</small>
+            <input value={nick} onChange={(e) => setNick(e.target.value)} maxLength={12} placeholder="비우면 '개미-XXXX'로 보여요" />
+          </label>
+        )}
         {mode === 'signup' && (
           <div className="invest-field">
             <span>투자 성향 <small className="muted">선택 · 나중에 바꿀 수 있어요</small></span>
@@ -172,6 +183,8 @@ function AccountModal({ onClose }) {
   }
   return (
     <Modal title="내 계정" onClose={onClose}>
+      <NicknameField />
+
       <h3>내 투자 성향</h3>
       <InvestTypePicker value={a.user?.invest_type} onChange={(t) => a.setInvestType(t).catch((x) => setMsg({ ok: false, text: x.message }))} />
       <p className="note">홈의 '내 주식 위험도'에서 내 성향에 비해 위험한지 알려 드려요.</p>
@@ -212,6 +225,26 @@ function AccountModal({ onClose }) {
   )
 }
 
+function NicknameField() {
+  const a = useAuth()
+  const [v, setV] = useState(a.user?.nickname ?? '')
+  const [msg, setMsg] = useState(null)
+  const save = async (e) => {
+    e.preventDefault()
+    try { await a.setNickname(v.trim()); setMsg({ ok: true, text: '바꿨어요' }) } catch (x) { setMsg({ ok: false, text: x.message }) }
+  }
+  return (
+    <>
+      <h3>닉네임 <small className="muted">커뮤니티 글에 보이는 이름</small></h3>
+      <form className="nick-form" onSubmit={save}>
+        <input value={v} onChange={(e) => setV(e.target.value)} minLength={2} maxLength={12} required placeholder="2~12자" />
+        <button className="btn">저장</button>
+      </form>
+      {msg && <p className={msg.ok ? 'note' : 'form-err'}>{msg.text}</p>}
+    </>
+  )
+}
+
 export function SourceBadge({ source }) {
   return source === 'kis'
     ? <span className="vbadge ok">증권사 확인</span>
@@ -246,6 +279,37 @@ function AdminSection() {
         </div>
       )}
       <p className="note">데모 대화는 보고 있는 종목방에만 자동 글을 올리고, 화면에 '데모 대화' 표시가 붙어요.</p>
+      <ReportList />
+    </>
+  )
+}
+
+
+/** 관리자: 신고가 들어온 글 목록. 가리기·되살리기 */
+function ReportList() {
+  const [items, setItems] = useState(null)
+  const load = useCallback(() => call('/api/admin/reports').then((d) => setItems(d.items)).catch(() => setItems([])), [])
+  useEffect(() => { load() }, [load])
+  const KIND = { post: '글', comment: '댓글', chat: '채팅' }
+  const set = async (x, hidden) => { await call(`/api/admin/${x.target}/${x.target_id}`, 'POST', { hidden }); load() }
+  return (
+    <>
+      <h3>신고 목록 <small className="muted">3명이 신고하면 자동으로 가려져요</small></h3>
+      {!items?.length ? <p className="note">{items ? '들어온 신고가 없어요' : '불러오는 중…'}</p> : (
+        <table className="tbl compact">
+          <thead><tr><th>종류</th><th>내용</th><th>신고</th><th /></tr></thead>
+          <tbody>
+            {items.map((x) => (
+              <tr key={`${x.target}${x.target_id}`}>
+                <td>{KIND[x.target]}</td>
+                <td className="report-text" title={x.reason}>{x.text}</td>
+                <td>{x.count}명</td>
+                <td><button className="btn link sm" onClick={() => set(x, !x.hidden)}>{x.hidden ? '되살리기' : '가리기'}</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </>
   )
 }
