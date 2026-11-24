@@ -73,7 +73,9 @@ const heatColor = (v) => {
 export function HeatmapCard({ onStock }) {
   const d = usePoll('/api/board?sort=marcap&limit=40', 30000)
   const [hover, setHover] = useState(null)
-  const rows = d?.rows?.filter((r) => r.marcap > 0) ?? []
+  const roomy = useWide(760) // 휴대폰에서는 15종목만 (이름이 읽히게)
+  const n = roomy ? 40 : 15
+  const rows = d?.rows?.filter((r) => r.marcap > 0).slice(0, n) ?? []
   // 1위(삼성전자)가 화면을 다 차지하지 않게 시가총액의 0.6제곱으로 크기를 정한다
   const W = 220, H = 100
   const rects = rows.length ? squarify(rows.map((r) => ({ v: Math.pow(r.marcap, 0.6) })), W, H) : []
@@ -82,7 +84,7 @@ export function HeatmapCard({ onStock }) {
     <section className="card heatmap-card">
       <h2>
         종목 히트맵
-        <small className="muted">시가총액 상위 40종목 · 오른 {up} · 내린 {rows.filter((r) => r.change_pct < 0).length}{d?.updated ? ` · ${d.updated.slice(0, 5)}` : ''}</small>
+        <small className="muted">시가총액 상위 {n}종목 · 오른 {up} · 내린 {rows.filter((r) => r.change_pct < 0).length}{d?.updated ? ` · ${d.updated.slice(0, 5)}` : ''}</small>
       </h2>
       <div className="heatmap" role="list">
         {rects.map((q, i) => {
