@@ -258,7 +258,12 @@ def classify(items, batch=60):
     for i in range(0, len(todo), batch):
         part = todo[i:i + batch]
         lines = "\n".join(f'{x["id"]}\t{x["title"]}' for x in part)
-        out, usage = _ask(SENT_SYSTEM, "id\t제목\n" + lines, SENT_SCHEMA, model=SENTIMENT_MODEL, max_tokens=6000)
+        try:
+            out, usage = _ask(SENT_SYSTEM, "id\t제목\n" + lines, SENT_SCHEMA, model=SENTIMENT_MODEL, max_tokens=6000)
+        except RuntimeError as e:  # 혼잡·한도: 이 묶음만 건너뛰고(다음 수집 때 다시) 조금 더 쉰다
+            print(f"  묶음 {i // batch + 1} 건너뜀: {e}", flush=True)
+            time.sleep(20)
+            continue
         _log_usage("sentiment", usage, SENTIMENT_MODEL)
         # 모양이 틀린 답(점수가 −2~2 정수가 아님 등)은 버린다
         score = {str(o.get("id")): o.get("score") for o in (out.get("items") or []) if isinstance(o, dict)
