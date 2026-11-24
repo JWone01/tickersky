@@ -19,7 +19,7 @@
     font-family: 'Pretendard Variable', Pretendard, system-ui, sans-serif; font-size: 12pt; line-height: 1.45;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
-  .page { padding: 11mm 14mm 8mm; display: flex; flex-direction: column; gap: 4.5mm; height: 100%; }
+  .page { padding: 10mm 14mm 7mm; display: flex; flex-direction: column; gap: 4mm; height: 100%; }
   .page > * { flex-shrink: 0; }
   p { margin: 0; }
   b { font-weight: 700; }
@@ -51,7 +51,7 @@
   .who { font-size: 12pt; }
   .quote { margin-top: 2.5mm; padding: 3mm 4.5mm; border-left: 1.6mm solid var(--coral); background: #fbf4ef; border-radius: 0 2.5mm 2.5mm 0; font-size: 13pt; font-weight: 700; line-height: 1.4; }
   .pains { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; }
-  .pain { border: 1px solid var(--line); border-radius: 2.5mm; padding: 2.5mm 3.5mm; }
+  .pain { border: 1px solid var(--line); border-radius: 2.5mm; padding: 2mm 3.5mm; }
   .pain b { display: block; font-size: 13pt; margin-bottom: .8mm; }
   .pain p { font-size: 11pt; color: var(--muted); line-height: 1.4; }
   .pain em { font-style: normal; color: var(--ink); font-weight: 600; }
@@ -59,45 +59,49 @@
   /* 기능 타일 */
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm 4mm; }
   .tile { display: flex; flex-direction: column; gap: 1.6mm; }
-  .tile .shot { height: 36mm; }
+  .tile .shot { height: 32mm; }
   .tile .shot.dark { border-color: #333; }
   .tile .zoom { overflow: hidden; }
   .tile .zoom img { width: 172%; display: block; }
   .tile h3 { margin: .5mm 0 0; font-size: 13.5pt; display: flex; gap: 2mm; align-items: baseline; }
   .tile h3 small { font-size: 9.5pt; font-weight: 800; color: var(--accent); letter-spacing: .04em; }
   .tile p { font-size: 10.5pt; color: var(--muted); line-height: 1.4; }
-  .extra { margin-top: 3.5mm; display: flex; flex-wrap: wrap; gap: 2mm; font-size: 10.5pt; }
+  .extra { margin-top: 2.5mm; display: flex; flex-wrap: wrap; gap: 2mm; font-size: 10.5pt; }
   .extra span { border: 1px solid var(--line); background: var(--bg); border-radius: 99px; padding: .6mm 3mm; }
   .extra b { color: var(--accent); }
 
   /* 계산 · 검증 */
   .calc { display: grid; grid-template-columns: 1.08fr 1fr; gap: 6mm; }
-  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2mm; margin-bottom: 3mm; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2mm; margin-bottom: 2mm; }
   .step { background: var(--bg); border-radius: 2.5mm; padding: 2.2mm 2.5mm; font-size: 10pt; line-height: 1.35; }
   .step b { display: block; font-size: 11.5pt; color: var(--accent); }
-  .sig { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
+  .sig { width: 100%; border-collapse: collapse; font-size: 10pt; }
   .sig th { text-align: left; color: var(--muted); font-weight: 600; font-size: 9.5pt; padding: 1mm 1.5mm; border-bottom: 1px solid var(--line); }
-  .sig td { padding: 1.3mm 1.5mm; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .sig td { padding: .75mm 1.5mm; border-bottom: 1px solid var(--line); vertical-align: top; }
   .sig td:first-child { font-weight: 700; white-space: nowrap; }
   .sig td:last-child { white-space: nowrap; }
-  .bands { display: flex; margin-top: 3mm; border-radius: 2mm; overflow: hidden; font-size: 9.5pt; font-weight: 700; color: #fff; text-align: center; }
+  .bands { display: flex; margin-top: 2mm; border-radius: 2mm; overflow: hidden; font-size: 9.5pt; font-weight: 700; color: #fff; text-align: center; }
   .bands span { flex: 1; padding: 1.2mm 0; }
   .method { list-style: none; margin: 0 0 3mm; padding: 0; counter-reset: m; }
-  .method li { counter-increment: m; position: relative; padding: 0 0 1.6mm 7mm; font-size: 10.5pt; line-height: 1.4; }
+  .method li { counter-increment: m; position: relative; padding: 0 0 1.1mm 7mm; font-size: 10pt; line-height: 1.35; }
   .method li::before { content: counter(m); position: absolute; left: 0; top: .2mm; width: 4.6mm; height: 4.6mm; border-radius: 50%; background: var(--ink); color: #fff; font-size: 8.5pt; font-weight: 800; display: grid; place-items: center; }
   .bt { width: 100%; border-collapse: collapse; font-size: 10.5pt; font-variant-numeric: tabular-nums; }
-  .bt td { padding: .7mm 0; }
+  .bt td { padding: .45mm 0; }
   .bt .lab { width: 24mm; }
   .bt .track { padding-right: 3mm; }
   .bt .bar { height: 2.8mm; border-radius: 2mm; }
   .bt .v { width: 13mm; text-align: right; font-weight: 700; color: var(--up); }
   .bt .p { width: 15mm; text-align: right; color: var(--muted); }
+  .rule { margin: 0 0 2.5mm; padding: 2mm 3mm; background: #eef2ff; border-radius: 2mm; font-size: 10pt; line-height: 1.4; }
+  .rule b { color: var(--accent); }
   .verdict { margin-top: 2.5mm; font-size: 11.5pt; font-weight: 700; line-height: 1.4; }
   .verdict span { color: var(--accent); }
 
   /* 시장 지표 */
   .mk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; }
-  .mk .shot { height: 38mm; }
+  .mk .shot { height: 31mm; }
+  .mk .zoom { overflow: hidden; }
+  .mk .zoom img { width: 190%; display: block; }
   .mk h3 { margin: 1.5mm 0 .5mm; font-size: 12.5pt; }
   .mk p { font-size: 10pt; color: var(--muted); line-height: 1.35; }
 
@@ -127,7 +131,7 @@
       <p class="sub">시장 분위기·지표·실시간 시세·투자자 대화를 한 화면에 모아,<br>확인하고 분석하는 한국 주식 투자 플랫폼</p>
     </div>
     <div class="stats">
-      <div><b>5 → 1</b><small>시장 지표 5개를 점수 하나로</small></div>
+      <div><b>8 → 1</b><small>시장 지표 8개를 점수 하나로</small></div>
       <div><b>2,871일</b><small>2015년부터 거래일마다 검증</small></div>
       <div><b>2,589종목</b><small>코스피·코스닥 실시간 시세</small></div>
       <div><b>1초</b><small>시세·차트·주주 채팅 갱신</small></div>
@@ -156,7 +160,7 @@
     <div class="q"><i>Q4</i><h2>한 화면에서 확인하고 분석하는 기능</h2><small>모든 점수는 공개된 규칙으로 계산하고, 사고팔라는 말은 하지 않습니다</small></div>
     <div class="tiles">
       <div class="tile"><img class="shot dark" src="../screens/gauge.png" style="object-position: 50% 55%" alt=""><h3><small>01</small>시장 분위기 점수</h3><p>0~100점, 극단적 공포~극단적 탐욕. 장중 5초마다 잠정 점수</p></div>
-      <div class="tile"><img class="shot" src="../screens/reasons.png" style="object-position: 0% 50%" alt=""><h3><small>02</small>분위기를 만든 이유 5가지</h3><p>지표마다 "매우 나쁨~매우 좋음"과 쉬운 문장으로 근거 공개</p></div>
+      <div class="tile"><img class="shot" src="../screens/reasons.png" style="object-position: 0% 50%" alt=""><h3><small>02</small>분위기를 만든 이유</h3><p>지표마다 "매우 나쁨~매우 좋음"과 쉬운 문장으로 근거 공개</p></div>
       <div class="tile"><img class="shot" src="../screens/stock.png" style="object-position: 0% 62%" alt=""><h3><small>03</small>실시간 시세·차트</h3><p>1초·분·일·주·월 캔들, 이동평균선, 휠 확대·측정</p></div>
       <div class="tile"><img class="shot dark" src="../screens/chat.png" style="object-position: 50% 30%" alt=""><h3><small>04</small>주주 실시간 채팅</h3><p>종목방별 익명 채팅, 보유 수량·수익률 표시, 1초 방송</p></div>
       <div class="tile"><img class="shot" src="../screens/hot.png" alt=""><h3><small>05</small>커뮤니티 게시판</h3><p>자유·종목 토론, 댓글·추천·인기글, 주주 표시, 신고 3명 자동 가림</p></div>
@@ -171,36 +175,41 @@
   </section>
 
   <section class="card">
-    <div class="q"><i>✓</i><h2>지수는 이렇게 계산하고, 이렇게 검증했습니다</h2><small>계산 규칙과 결과를 모두 공개</small></div>
+    <div class="q"><i>✓</i><h2>지수는 이렇게 계산하고, 이렇게 검증합니다</h2><small>미국 CNN 공포·탐욕 지수의 7개 지표 구조를 한국 데이터로 옮김 · 규칙과 결과 모두 공개</small></div>
     <div class="calc">
       <div>
         <div class="steps">
-          <div class="step"><b>① 수집</b>매 거래일 지수·전 종목 등락·거래대금</div>
-          <div class="step"><b>② 지표 5개</b>아래 표의 원래 값 계산</div>
-          <div class="step"><b>③ 백분위</b>직전 252거래일 안의 위치 → 0~100 (미래 값 안 씀)</div>
+          <div class="step"><b>① 수집</b>전 종목 시세(상장폐지 포함)·채권 금리·환율</div>
+          <div class="step"><b>② 지표 8개</b>아래 표의 원래 값 계산</div>
+          <div class="step"><b>③ 0~100</b>1년 순위 또는 3년 평균 대비 위치 (미래 값 안 씀)</div>
           <div class="step"><b>④ 평균</b>동일 가중 평균 → 5단계 구간</div>
         </div>
         <table class="sig">
-          <tr><th>화면 이름</th><th>계산</th><th>높으면</th></tr>
-          <tr><td>오르는 종목 수</td><td>상승 ÷ (상승+하락) 종목, 10일 평균</td><td>탐욕</td></tr>
-          <tr><td>주가 흐름</td><td>코스피의 125일 이동평균 대비 괴리율</td><td>탐욕</td></tr>
-          <tr><td>시장 안정감</td><td>코스피 20일 변동성 (높을수록 공포라 점수는 반대로)</td><td>공포</td></tr>
-          <tr><td>중소형주 분위기</td><td>코스닥 20일 수익률 − 코스피 20일 수익률</td><td>탐욕</td></tr>
-          <tr><td>거래 활발함</td><td>20일 평균 거래대금 ÷ 120일 평균 거래대금</td><td>탐욕</td></tr>
+          <tr><th>CNN 지표</th><th>주식날씨 지표 (한국 데이터)</th><th>공포 쪽</th></tr>
+          <tr><td>모멘텀</td><td>코스피의 125일 이동평균 대비 괴리율</td><td>낮을수록</td></tr>
+          <tr><td>주가 강도</td><td>52주 신고가 − 신저가 종목 수 (전 종목)</td><td>낮을수록</td></tr>
+          <tr><td>주가 폭</td><td>오른 종목에 몰린 거래대금 비율 (전 종목)</td><td>낮을수록</td></tr>
+          <tr><td>VIX ÷ 50일 평균</td><td>코스피 변동성 ÷ 그 50일 평균 (VKOSPI 대신)</td><td>높을수록</td></tr>
+          <tr><td>정크본드 금리차</td><td>회사채 BBB- 금리 − AA- 금리</td><td>높을수록</td></tr>
+          <tr><td>안전자산 수요</td><td>코스피 − 국고채 10년 20일 수익률</td><td>낮을수록</td></tr>
+          <tr><td class="muted">풋/콜 비율</td><td class="muted">데이터를 구할 수 없어 제외</td><td class="muted">–</td></tr>
+          <tr><td>한국 특화</td><td>코스닥 − 코스피 20일 수익률 (중소형주 분위기)</td><td>낮을수록</td></tr>
+          <tr><td>한국 특화</td><td>달러/원 20일 변화 (원화 약세 = 외국인 이탈)</td><td>높을수록</td></tr>
         </table>
         <div class="bands">
           <span style="background:var(--fear2)">0–20 극단적 공포</span><span style="background:var(--fear1)">20–40 공포</span><span style="background:var(--neutral)">40–60 중립</span><span style="background:var(--greed1)">60–80 탐욕</span><span style="background:var(--greed2)">80–100 극단적 탐욕</span>
         </div>
-        <p class="muted" style="font-size:9.8pt; margin-top:2mm">가중치는 결과에 맞춰 고르지 않고 동일하게 고정(과적합 방지). 장중에는 오늘 실시간 값을 한 줄 붙여 같은 규칙으로 다시 계산합니다.</p>
       </div>
       <div>
         <ol class="method">
-          <li><b>기간</b> 2015.03 ~ 2026.11, 2,871거래일의 점수를 그날까지의 데이터만으로 다시 계산</li>
-          <li><b>구간별 이후 수익률</b> 점수 구간마다 1주·1달·3달 뒤 코스피 등락률과 오른 확률을 집계해 전체 평균(평소)과 비교</li>
-          <li><b>우연 판정</b> 수익률 구간이 겹치므로 독립 표본을 "일수 ÷ 20"으로 보수적으로 잡고, 평소와의 차이가 <b>표준오차의 2배</b>를 넘을 때만 "뚜렷함"</li>
+          <li><b>동행 검증</b> 시장이 고점에서 빠지거나 출렁일 때 점수도 그만큼 낮아지는지 (2021년 이후, 설계에 안 쓴 기간)</li>
+          <li><b>사건 확인</b> 코로나 폭락·2024년 8월 급락 등 8개 사건에서 공포·탐욕을 맞게 가리켰는지</li>
+          <li><b>예측 검증</b> 구간별 한 달 뒤 코스피 등락률. 표본을 "일수 ÷ 20"으로 보수적으로 잡고 차이가 표준오차 2배를 넘을 때만 "뚜렷함"</li>
+          <li><b>교차검증</b> 일부 종목만 센 시장 폭의 오차, 달러로 바꾼 코스피, 환율과 외국인 매매의 관계</li>
         </ol>
+        <p class="rule"><b>미리 정한 기준</b> · 새 점수(8개)가 2021년 이후 기존 점수(5개)보다 동행 검증·사건 확인에서 같거나 나을 때만 홈 점수로 바꿉니다. 결과에 맞춰 고르지 않도록 결과를 보기 전에 정했습니다.</p>
         <table class="bt">
-          <tr><td class="lab muted" style="font-size:9.5pt">구간</td><td class="track muted" style="font-size:9.5pt">한 달 뒤 코스피 평균 등락률</td><td class="v" style="font-size:9.5pt;color:var(--muted);font-weight:400">평균</td><td class="p" style="font-size:9.5pt">오른 확률</td></tr>
+          <tr><td class="lab muted" style="font-size:9.5pt">구간</td><td class="track muted" style="font-size:9.5pt">기존 점수 · 한 달 뒤 코스피 평균</td><td class="v" style="font-size:9.5pt;color:var(--muted);font-weight:400">평균</td><td class="p" style="font-size:9.5pt">오른 확률</td></tr>
           <tr><td class="lab">극단적 공포</td><td class="track"><div class="bar" style="width:100%;background:var(--fear2)"></div></td><td class="v">+1.2%</td><td class="p">65%</td></tr>
           <tr><td class="lab">공포</td><td class="track"><div class="bar" style="width:33%;background:var(--fear1)"></div></td><td class="v">+0.4%</td><td class="p">55%</td></tr>
           <tr><td class="lab">중립</td><td class="track"><div class="bar" style="width:92%;background:var(--neutral)"></div></td><td class="v">+1.1%</td><td class="p">56%</td></tr>
@@ -208,22 +217,22 @@
           <tr><td class="lab">극단적 탐욕</td><td class="track"><div class="bar" style="width:83%;background:var(--greed2)"></div></td><td class="v">+1.0%</td><td class="p">44%</td></tr>
           <tr><td class="lab"><b>평소 (전체)</b></td><td class="track"><div class="bar" style="width:75%;background:#667085"></div></td><td class="v">+0.9%</td><td class="p">56%</td></tr>
         </table>
-        <p class="verdict">결과: 다섯 구간 모두 우연 범위 → <span>앞날을 맞히는 도구가 아니라 지금 분위기를 요약하는 도구</span>로 정직하게 안내합니다.</p>
+        <p class="verdict">다섯 구간 모두 우연 범위 → <span>앞날을 맞히는 도구가 아니라 지금 분위기를 요약하는 도구</span>로 안내합니다.</p>
       </div>
     </div>
   </section>
 
   <section class="card">
-    <div class="q"><i>+</i><h2>함께 보는 시장 지표</h2><small>점수에는 넣지 않고, 분위기를 다른 각도에서 확인하는 참고 지표</small></div>
+    <div class="q"><i>+</i><h2>함께 보는 시장 지표</h2><small>외국인 동향을 읽는 환율부터 수급·업종·가격 수준까지, 분위기를 다른 각도에서 확인</small></div>
     <div class="mk">
+      <div><div class="shot zoom"><img src="../screens/fx.png" alt=""></div><h3>환율과 외국인</h3><p>달러·100엔·유로·위안 원화 환율, 한 달 변화, 달러인덱스, 오늘 외국인 순매수</p></div>
       <div><img class="shot" src="../screens/flows.png" alt=""><h3>누가 사고 팔았나</h3><p>외국인·기관·개인 순매수 금액 (오늘 / 최근 한 달)</p></div>
       <div><img class="shot" src="../screens/sectors.png" alt=""><h3>어떤 업종이 올랐나</h3><p>코스피 업종 등락 (오늘 / 1주), 장중은 시가총액 가중 추정치</p></div>
       <div><img class="shot" src="../screens/valuation.png" alt=""><h3>시장이 비싼가 싼가</h3><p>코스피 PBR이 2015년 이후 몇 번째 백분위인지</p></div>
-      <div><img class="shot" src="../screens/shorting.png" alt=""><h3>공매도 동향</h3><p>공매도 거래대금 비중, 최근 20일과 1년 평균 비교</p></div>
     </div>
     <div class="extra">
-      <span><b>+</b> 오른·보합·내린 종목 수와 거래대금</span><span><b>+</b> 대장주 쏠림 (시가총액 상위 10종목의 거래대금 비중)</span>
-      <span><b>+</b> 분위기 점수 추이와 코스피 비교</span><span><b>+</b> 지금과 비슷했던 과거 구간과 그 뒤 흐름</span>
+      <span><b>+</b> 공매도 동향</span><span><b>+</b> 오른·보합·내린 종목 수와 거래대금</span><span><b>+</b> 대장주 쏠림 (상위 10종목 거래대금 비중)</span>
+      <span><b>+</b> 분위기 점수 추이</span><span><b>+</b> 지금과 비슷했던 과거 구간과 그 뒤 흐름</span>
     </div>
   </section>
 
@@ -233,7 +242,7 @@
       <div class="flow">
         <div><b>수집</b>KRX · 네이버<br>FinanceDataReader</div><span>→</span>
         <div><b>계산</b>Python<br>pandas</div><span>→</span>
-        <div><b>저장</b>SQLite / MySQL<br>테이블 23개</div><span>→</span>
+        <div><b>저장</b>SQLite / MySQL<br>테이블 29개</div><span>→</span>
         <div><b>서버</b>FastAPI<br>REST · 웹소켓</div><span>→</span>
         <div><b>화면</b>React · Vite<br>SVG 차트</div>
       </div>
