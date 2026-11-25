@@ -162,7 +162,7 @@ export default function App() {
 
       <main key={reload}>
         {tab === 'dash' && <Dashboard onStock={openStock} onPost={openPost} onRoom={openRoom} />}
-        {tab === 'board' && <BoardPage id={route.id} onOpen={openPost} onStock={openStock} />}
+        {tab === 'board' && <BoardLayout id={route.id} onOpen={openPost} onStock={openStock} />}
         {tab === 'stocks' && <Stocks key={route.side ? `${code}-${route.side}` : 'stocks'} code={code} setCode={setStock} initialSide={route.side} />}
         {tab === 'fx' && <FxPage code={route.fx} setCode={(k) => go('fx', k)} />}
         {tab === 'backtest' && <Backtest />}
@@ -173,7 +173,8 @@ export default function App() {
       <footer className="foot">
         시장 상황과 공개된 계산 규칙에 따른 참고 정보이며, 특정 종목의 매수·매도를 권유하지 않습니다.
         투자 판단과 결과의 책임은 투자자 본인에게 있습니다. 채팅과 커뮤니티 글은 작성자 개인 의견이며 확인되지 않은 정보일 수 있습니다.
-        시세 출처: 한국거래소(KRX) · 실시간 시세: 네이버 금융 또는 한국투자증권.
+        AI 브리핑·코멘트·뉴스 긍정/부정은 AI(Google Gemini)가 이 사이트의 숫자와 뉴스 제목만으로 만든 참고 문장이며 틀릴 수 있습니다.
+        시세 출처: 한국거래소(KRX) · 실시간 시세·뉴스·공시: 네이버 금융 또는 한국투자증권 · 환율: 하나은행 고시(네이버 금융), Yahoo Finance.
       </footer>
     </div>
     </AuthProvider>
@@ -183,8 +184,10 @@ export default function App() {
 /** 헤더 아래 지수 띠 */
 function IndexStrip({ onHome }) {
   const { data: ov } = useApi('/api/overview')
+  // 환율 화면과 같은 하나은행 고시 값(30초마다). 못 받으면 Yahoo 일별 값
+  const fxLive = usePolling('/api/fx-live', 30000).data
   const fx = usePolling('/api/fx', 120000).data
-  const usd = fx?.items.find((x) => x.key === 'USD')
+  const usd = fxLive?.items?.find((x) => x.key === 'USD') ?? fx?.items.find((x) => x.key === 'USD')
   const live = useLiveMarket()
   const d = live ?? ov
   if (!d) return <div className="strip" />
@@ -200,11 +203,11 @@ function IndexStrip({ onHome }) {
       {item('코스피', d.kospi)}
       {item('코스닥', d.kosdaq)}
       {usd && (
-        <span className="strip-item" title="1달러에 몇 원인지">
+        <a className="strip-item link" href="#fx/USD" title="1달러에 몇 원인지 · 누르면 환율 화면">
           <small>달러 환율</small>
           <b>{num(usd.price, 2)}</b>
           <em className={tone(usd.change_pct)}>{arrow(usd.change_pct)} {pct(usd.change_pct)}</em>
-        </span>
+        </a>
       )}
       <button className="strip-item link" onClick={onHome}>
         <small>시장 분위기</small>
@@ -314,6 +317,21 @@ function Loading({ state, children }) {
 const signed = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`
 
 /* ------------------------------------------------------------ 오늘의 시장 */
+
+/** 커뮤니티 탭: 넓은 화면에서는 홈처럼 오른쪽에 지금 뜨는 채팅방·관심종목 사이드바 */
+function BoardLayout({ id, onOpen, onStock }) {
+  const wide = useWide()
+  if (!wide) return <BoardPage id={id} onOpen={onOpen} onStock={onStock} />
+  return (
+    <div className="home board-home">
+      <div><BoardPage id={id} onOpen={onOpen} onStock={onStock} /></div>
+      <aside className="home-side">
+        <HotRoomsCard onRoom={(c) => { location.hash = `#stocks/${c}/chat` }} />
+        <WatchCard onStock={onStock} />
+      </aside>
+    </div>
+  )
+}
 
 function Dashboard({ onStock, onPost, onRoom }) {
   const wide = useWide() // 1400px 이상: 가운데 시장 정보 + 오른쪽 고정 사이드바

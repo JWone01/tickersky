@@ -510,9 +510,10 @@ async def stock_socket(ws: WebSocket, code: str):
              "me": anon_name(user["id"], code) if user else None, "demo": hub.demo["on"]}
     if code in hub.last:
         hello["quote"] = hub.last[code]
-    await ws.send_json(hello)
-    await hub.broadcast(code, {"type": "viewers", "viewers": hub.viewers(code)})
     try:
+        # 첫 인사도 안쪽에서: 들어오자마자 창을 닫으면 보내는 중에 끊겨 오류가 났다
+        await ws.send_json(hello)
+        await hub.broadcast(code, {"type": "viewers", "viewers": hub.viewers(code)})
         while True:
             data = await ws.receive_json()
             if data.get("type") != "chat":
@@ -525,7 +526,7 @@ async def stock_socket(ws: WebSocket, code: str):
                 await ws.send_json({"type": "error", "text": err})
             else:
                 await hub.broadcast(code, {"type": "chat", **msg})
-    except (WebSocketDisconnect, RuntimeError, ValueError):
+    except (WebSocketDisconnect, RuntimeError, ValueError, OSError):  # OSError: 보내는 중에 끊김(ClientDisconnected)
         pass
     finally:
         room.discard(ws)
