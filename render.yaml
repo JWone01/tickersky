@@ -11,7 +11,7 @@ services:
         sync: false
       - key: KRX_PW
         sync: false
-      - key: ANTHROPIC_API_KEY  # 선택: AI 브리핑·뉴스 감성
+      - key: GEMINI_API_KEY  # 선택: AI 브리핑·뉴스 감성 (Google AI Studio 무료 키)
         sync: false
       - key: DEMO_CHAT
         value: "0"
