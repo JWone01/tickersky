@@ -27,3 +27,4 @@ data/*.npz
 # 다른 팀 참고 포스터는 저장소에 넣지 않음 (우리 포스터만)
 docs/poster/*.pdf
 !docs/poster/TickerSky_poster_A2.pdf
+!docs/poster/qr_demo.svg
