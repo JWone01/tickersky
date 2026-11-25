@@ -6,6 +6,7 @@ import { AccountButton, AuthProvider, Modal, SourceBadge, useAuth } from './auth
 import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { HeatmapCard, HotRoomsCard, useWide } from './home.jsx'
 import { FxPage } from './fxpage.jsx'
+import { MyStocksPage } from './mystocks.jsx'
 import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
 import { WEATHER, WeatherIcon } from './weather.jsx'
@@ -15,6 +16,7 @@ import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLi
 
 const TABS = [
   { key: 'dash', label: '홈' },
+  { key: 'my', label: '내 주식' },
   { key: 'board', label: '커뮤니티' },
   { key: 'stocks', label: '종목' },
   { key: 'fx', label: '환율' },
@@ -164,6 +166,7 @@ export default function App() {
         {tab === 'dash' && <Dashboard onStock={openStock} onPost={openPost} onRoom={openRoom} />}
         {tab === 'board' && <BoardLayout id={route.id} onOpen={openPost} onStock={openStock} />}
         {tab === 'stocks' && <Stocks key={route.side ? `${code}-${route.side}` : 'stocks'} code={code} setCode={setStock} initialSide={route.side} />}
+        {tab === 'my' && <MyStocksPage onStock={openStock} />}
         {tab === 'fx' && <FxPage code={route.fx} setCode={(k) => go('fx', k)} />}
         {tab === 'backtest' && <Backtest />}
       </main>
@@ -398,7 +401,7 @@ function Dashboard({ onStock, onPost, onRoom }) {
 
             <FxCard fx={fx.data} onOpen={(k) => { location.hash = `#fx/${k}` }} />
 
-            <RiskCard />
+            <RiskCard onMy={() => { location.hash = '#my' }} />
 
             {!wide && <WatchCard onStock={onStock} />}
             {!wide && <HotRoomsCard onRoom={onRoom} />}
@@ -1138,7 +1141,8 @@ const SIDE_TABS = [['list', '종목 찾기'], ['chat', '실시간 채팅'], ['ta
 function Stocks({ code, setCode, initialSide }) {
   const auth = useAuth()
   const [side, setSide] = useState(initialSide ?? 'list') // 오른쪽 패널: 종목 찾기 · 실시간 채팅 · 뉴스·공시
-  const [open, setOpen] = useState(() => Boolean(code)) // 휴대폰: 상세 화면 열림 여부 (주소로 바로 들어오면 상세부터)
+  // 휴대폰: 상세 화면 열림 여부. 주소로 바로 들어오면 상세부터, 단 채팅·뉴스 탭을 지정해 왔으면(#stocks/코드/chat) 그 탭부터
+  const [open, setOpen] = useState(() => Boolean(code) && !initialSide)
   // 시세와 채팅은 한 연결로 받아 왼쪽 차트와 오른쪽 채팅이 같이 쓴다
   const live = useLiveStock(code, auth.user?.username ?? '')
   const [name, setName] = useState('')

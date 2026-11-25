@@ -894,14 +894,10 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .home-side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: thin; }
 .home-side .card { margin: 0; }
 /* 위험도 카드: 넓은 화면에서 좌우 2단 (보유 목록 | AI 코멘트, 위험 숫자 | 투자선) */
-.home .risk-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
-.home .risk-card > * { grid-column: 1 / -1; }
-.home .risk-card > .my-hold { grid-column: 1; }
-.home .risk-card > .ai-comment { grid-column: 2; }
-.home .pf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 28px; }
-.home .pf > * { grid-column: 1 / -1; }
-.home .pf > .pf-grid { grid-column: 1; grid-row: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); align-self: start; }
-.home .pf > .frontier { grid-column: 2; grid-row: 2; }
+.home .pf, .my-risk .pf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 28px; }
+.home .pf > *, .my-risk .pf > * { grid-column: 1 / -1; }
+.home .pf > .pf-grid, .my-risk .pf > .pf-grid { grid-column: 1; grid-row: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); align-self: start; }
+.home .pf > .frontier, .my-risk .pf > .frontier { grid-column: 2; grid-row: 2; }
 
 /* 종목 히트맵 */
 .heatmap-card { grid-column: span 2; }
@@ -958,7 +954,75 @@ button.tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .replay .mine-l { fill: var(--up); font-weight: 700; font-size: 12px; }
 .replay .kospi-l { fill: var(--muted); font-weight: 600; }
 .replay figcaption { font-size: 11px; margin-top: 4px; }
-.home .pf > .replay { grid-column: 1 / -1; }
+.home .pf > .replay, .my-risk .pf > .replay { grid-column: 1 / -1; }
 a.strip-item { color: inherit; text-decoration: none; }
 a.strip-item:hover b { text-decoration: underline; }
 .board-home .board-card { max-width: none; }
+
+/* ---------------------------------------------------------------- 내 주식 (잔고 화면) */
+.risk-card h2 .btn.link { margin-left: auto; font-weight: 600; }
+.hold-strip { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.hold-strip:hover { border-color: var(--accent); }
+.hold-strip span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hold-strip small { color: var(--muted); font-size: 12px; }
+.hold-strip b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.my-page { display: flex; flex-direction: column; gap: 16px; }
+.my-empty { max-width: 560px; margin: 24px auto; text-align: center; }
+.my-sum-head { display: flex; align-items: center; gap: 12px; }
+.my-sum-head h2 { margin: 0; }
+.my-sum-head h2 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.my-sum-head .btn { margin-left: auto; }
+.my-sum-nums { display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.my-sum-nums > div { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.my-sum-nums small { color: var(--muted); font-size: 12px; }
+.my-sum-nums b { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.my-sum-nums .big b { font-size: 30px; }
+.my-sum-nums .big b em { font-style: normal; font-size: 16px; margin-left: 2px; }
+.my-sum-nums em { font-style: normal; font-size: 13px; font-weight: 600; }
+.my-table-card h2 .seg, .my-two h2 .seg { margin-left: auto; }
+.my-table-wrap { overflow-x: auto; }
+.my-table { width: 100%; min-width: 860px; font-variant-numeric: tabular-nums; }
+.my-table th, .my-table td { text-align: right; white-space: nowrap; }
+.my-table th:first-child, .my-table td:first-child { text-align: left; }
+.my-table td small { font-size: 11px; }
+.link-name { border: 0; background: none; padding: 0; color: var(--text); font: inherit; cursor: pointer; margin-right: 6px; }
+.link-name:hover b { text-decoration: underline; }
+.my-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.my-two .ai-card .ai-comment { margin-top: 0; border-top: 0; padding-top: 0; }
+.alloc-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; font-size: 13px; }
+.alloc-list li { display: flex; align-items: center; gap: 8px; }
+.alloc-list i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.alloc-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alloc-list b { font-variant-numeric: tabular-nums; }
+.my-risk .risk-summary { margin-bottom: 4px; }
+.pick-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.pick-list button { width: 100%; display: flex; align-items: center; gap: 8px; border: 0; border-bottom: 1px solid var(--line); background: none;
+  color: var(--text); font: inherit; padding: 10px 4px; cursor: pointer; text-align: left; }
+.pick-list button:hover { background: var(--bg); }
+.pick-list span { margin-left: auto; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  .my-sum-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .my-sum-nums .big { grid-column: 1 / -1; }
+  .my-two { grid-template-columns: 1fr; }
+  .hold-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 휴대폰: 보유 표를 종목별 카드로 접는다 */
+@media (max-width: 640px) {
+  .my-table { min-width: 0; }
+  .my-table thead { display: none; }
+  .my-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .my-table td { display: flex; justify-content: space-between; gap: 8px; border: 0; padding: 2px 0; text-align: right; }
+  .my-table td::before { content: attr(data-label); color: var(--muted); font-size: 12px; }
+  .my-table td:first-child { grid-column: 1 / -1; justify-content: flex-start; text-align: left; }
+  .my-table td:first-child::before { content: none; }
+  .my-table td.my-act { grid-column: 1 / -1; justify-content: flex-end; }
+}
+@media (max-width: 900px) { .my-risk .pf { display: block; } }
+@media (max-width: 760px) {
+  .top .tabs button { padding: 7px 4px; font-size: 13px; }  /* 메뉴 6개가 한 줄에 들어가게 */
+  .my-sum-nums b { font-size: 17px; }
+  .my-sum-nums .big b { font-size: 26px; }
+  .my-sum-nums > div { padding: 10px 12px; }
+}
+.fx-page .sd-stats dd { white-space: normal; overflow: visible; }

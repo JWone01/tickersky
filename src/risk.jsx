@@ -1,30 +1,37 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { InvestTypePicker, useAuth } from './auth.jsx'
 import { bandOf, num, pct, tone, useApi } from './lib.js'
 
 const LEVEL_COLOR = { 높음: 'var(--fear-2)', 보통: 'var(--fear-1)', 낮음: 'var(--greed-1)' }
 const BAR_COLORS = ['var(--accent)', 'var(--fear-1)', 'var(--greed-1)', 'var(--neutral)']
 
-/** 홈: 시장 분위기 + 내 주식 업종 쏠림 + 투자성향. 사고팔라는 말은 하지 않는다 */
-export function RiskCard() {
+/** 보유 위험 데이터 (/api/me/risk). 보유 구성·투자 성향이 바뀌면 다시 받고, every(ms)를 주면 그 간격으로 시세를 새로 받는다 */
+export function useRisk(every = 0) {
+  const a = useAuth()
+  const holdKey = a.holdings.map((h) => `${h.code}:${h.qty}:${h.avg_price}`).join(',')
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!every || !a.user) return
+    const t = setInterval(() => setTick((n) => n + 1), every)
+    return () => clearInterval(t)
+  }, [every, a.user])
+  const res = useApi(a.user ? '/api/me/risk' : null, [holdKey, a.user?.invest_type, tick])
+  return { ...res, holdKey }
+}
+
+/** 위험 요약: 시장 분위기 · 내 주식 쏠림 · 투자 성향 + 업종 막대 + 한 줄 설명 */
+export function RiskSummary({ d }) {
   const a = useAuth()
   const [err, setErr] = useState(null)
-  const holdKey = a.holdings.map((h) => `${h.code}:${h.qty}`).join(',')
-  const { data: d } = useApi(a.user ? '/api/me/risk' : null, [holdKey, a.user?.invest_type])
-  if (!a.user || !d) return null
-
   const top = d.sectors[0]
-  // 큰 업종 3개 + 나머지
-  const parts = d.sectors.length > 4
+  const parts = d.sectors.length > 4  // 큰 업종 3개 + 나머지
     ? [...d.sectors.slice(0, 3), { sector: '그 외', share: Math.round(d.sectors.slice(3).reduce((s, x) => s + x.share, 0) * 10) / 10 }]
     : d.sectors
   const pick = async (t) => {
     try { await a.setInvestType(t); setErr(null) } catch (x) { setErr(x.message) }
   }
-
   return (
-    <section className="card risk-card">
-      <h2>내 주식 위험도 <small className="muted">보유 종목 기준</small></h2>
+    <div className="risk-summary">
       <dl className="risk-rows">
         <div>
           <dt>지금 시장 분위기</dt>
@@ -44,7 +51,6 @@ export function RiskCard() {
           <dd><InvestTypePicker value={d.invest_type} onChange={pick} /></dd>
         </div>
       </dl>
-
       {d.level && (
         <>
           <div className="risk-bar" role="img" aria-label={parts.map((p) => `${p.sector} ${p.share}%`).join(', ')}>
@@ -57,12 +63,44 @@ export function RiskCard() {
         </>
       )}
       {d.warnings.map((w) => <p key={w} className="risk-warn">⚠ {w}</p>)}
-      {d.holdings?.length > 0 && <MyHoldings rows={d.holdings} />}
-      {d.holdings?.length > 0 && <AiComment holdKey={holdKey} />}
-      {d.portfolio?.ok && <PortfolioView p={d.portfolio} />}
       {!d.invest_type && <p className="note">투자 성향을 고르면 내 성향에 비해 위험한지도 알려 드려요.</p>}
-      {!d.level && <p className="note">종목 화면의 채팅 아래에서 보유 종목을 등록하면 업종 쏠림을 볼 수 있어요.</p>}
       {err && <p className="form-err">{err}</p>}
+    </div>
+  )
+}
+
+/** 보유 합계: 평가금액·손익·오늘 손익 (보유 목록 rows에서 계산) */
+export function totals(rows) {
+  const value = rows.reduce((a, x) => a + x.value, 0)
+  const cost = rows.reduce((a, x) => a + x.qty * x.avg, 0)
+  // 오늘 손익 = 지금 평가금액 × 오늘 등락률 ÷ (1 + 오늘 등락률)
+  const today = rows.reduce((a, x) => a + (x.today_pct != null ? (x.value * x.today_pct) / (100 + x.today_pct) : 0), 0)
+  return { value, cost, profit: value - cost, ret: cost ? (value / cost - 1) * 100 : 0, today, todayPct: value - today ? (today / (value - today)) * 100 : 0 }
+}
+
+const won = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.round(Math.abs(v)))}원`
+
+/** 홈: 요약형 카드. 자세한 표·분석은 '내 주식' 탭에서 */
+export function RiskCard({ onMy }) {
+  const a = useAuth()
+  const { data: d, holdKey } = useRisk()
+  if (!a.user || !d) return null
+  const t = d.holdings?.length ? totals(d.holdings) : null
+  return (
+    <section className="card risk-card">
+      <h2>내 주식 위험도 <small className="muted">보유 종목 기준</small>
+        {onMy && <button className="btn link sm" onClick={onMy}>내 주식에서 자세히 →</button>}</h2>
+      <RiskSummary d={d} />
+      {t && (
+        <button className="hold-strip" onClick={onMy} title="내 주식 탭으로">
+          <span><small>평가금액</small><b>{num(Math.round(t.value))}원</b></span>
+          <span><small>평가손익</small><b className={tone(t.profit)}>{won(t.profit)} ({pct(t.ret)})</b></span>
+          <span><small>오늘</small><b className={tone(t.today)}>{won(t.today)}</b></span>
+          <span><small>보유</small><b>{d.holdings.length}종목</b></span>
+        </button>
+      )}
+      {d.holdings?.length > 0 && <AiComment holdKey={holdKey} />}
+      {!d.level && <p className="note">내 주식 탭이나 종목 화면에서 보유 종목을 등록하면 업종 쏠림과 위험을 볼 수 있어요.</p>}
       <p className="note">투자 권유가 아니에요. 지금 상태를 알려 드리는 참고 정보예요.</p>
     </section>
   )
@@ -71,7 +109,7 @@ export function RiskCard() {
 const pc = (v, d = 1) => (v == null ? '–' : `${(v * 100).toFixed(d)}%`)
 
 /** 현대 포트폴리오 이론으로 본 내 주식: 위험 숫자 + 효율적 투자선 위 내 위치. 비중을 권하지 않는다 */
-function PortfolioView({ p }) {
+export function PortfolioView({ p }) {
   const m = p.metrics
   const items = [
     ['1년 변동 폭', pc(m.vol, 0), '연 변동성. 클수록 오르내림이 큼'],
@@ -166,36 +204,10 @@ function FrontierChart({ p }) {
   )
 }
 
-/** 내 보유 종목 목록: 평균 단가 대비 수익률, 오늘 등락, 비중 */
-function MyHoldings({ rows }) {
-  const total = rows.reduce((a, x) => a + x.value, 0)
-  const cost = rows.reduce((a, x) => a + x.qty * x.avg, 0)
-  return (
-    <div className="my-hold">
-      <h3>내 보유 종목 <small className="muted">평가금액 {num(Math.round(total / 1e4))}만원 · 전체 <b className={tone(total - cost)}>{pct(cost ? (total / cost - 1) * 100 : 0)}</b></small></h3>
-      <table className="tbl compact">
-        <thead><tr><th>종목</th><th>비중</th><th>평균 단가</th><th>현재가</th><th>수익률</th><th>오늘</th></tr></thead>
-        <tbody>
-          {rows.map((h) => (
-            <tr key={h.code}>
-              <td><a href={`#stocks/${h.code}`}><b>{h.name}</b></a><small className="muted"> {h.qty}주 · {h.sector}</small></td>
-              <td>{h.share}%</td>
-              <td>{num(h.avg)}</td>
-              <td>{num(h.price)}</td>
-              <td className={tone(h.ret_pct)}>{pct(h.ret_pct)}</td>
-              <td className={tone(h.today_pct)}>{pct(h.today_pct)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 const AI_LABEL = { gemini: 'Google Gemini', openrouter: 'OpenRouter 무료 모델', anthropic: 'Claude' }
 
 /** 내 보유 종목 AI 코멘트 (누를 때만 불러온다: 무료 한도 아끼기) */
-function AiComment({ holdKey }) {
+export function AiComment({ holdKey }) {
   const status = useApi('/api/ai/status').data
   const [asked, setAsked] = useState(null) // 누른 시점의 보유 구성
   const res = useApi(asked ? `/api/me/risk/ai?k=${encodeURIComponent(asked)}` : null)
