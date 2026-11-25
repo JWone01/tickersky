@@ -1,0 +1,33 @@
+# 커밋·PR마다 계산 엔진·AI 안전장치 테스트, 화면 린트·빌드를 자동으로 돌린다.
+# 실제 데이터·외부 API 없이 돈다 (DB는 메모리, AI 키 없음).
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "sqlite:///:memory:"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q tests
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx oxlint src
+      - run: npm run build
