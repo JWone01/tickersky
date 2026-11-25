@@ -195,6 +195,14 @@ def analyze(values, names):
     beta = float(both["p"].cov(both["k"]) / both["k"].var()) if len(both) > 60 else None
     curve = (1 + last1).cumprod()
     mdd = float((curve / curve.cummax() - 1).min())
+    # 과거 재현: 지난 1년 지금 비중을 매일 그대로 유지했다면 (코스피와 비교). 앞날 예측이 아니다.
+    kc = (1 + _kospi().reindex(last1.index).fillna(0)).cumprod()
+    step = max(1, len(curve) // 60)
+    replay = {"dates": [d.strftime("%Y-%m-%d") for d in curve.index[::step]] + [curve.index[-1].strftime("%Y-%m-%d")],
+              "mine": [round(float(v - 1) * 100, 2) for v in curve.iloc[::step]] + [round(float(curve.iloc[-1] - 1) * 100, 2)],
+              "kospi": [round(float(v - 1) * 100, 2) for v in kc.iloc[::step]] + [round(float(kc.iloc[-1] - 1) * 100, 2)],
+              "mine_pct": round(float(curve.iloc[-1] - 1) * 100, 1), "kospi_pct": round(float(kc.iloc[-1] - 1) * 100, 1),
+              "kospi_mdd": round(float((kc / kc.cummax() - 1).min()) * 100, 1)}
     var95 = float(-np.quantile(last1, 0.05)) if len(last1) > 60 else None
 
     s_p = float(np.sqrt(w @ cov @ w))
@@ -209,6 +217,7 @@ def analyze(values, names):
             "hhi": hhi, "effective_n": 1 / hhi,
             "diversification": 1 - s_p / float(w @ sig) if w @ sig > 0 else 0.0,
         },
+        "replay": replay,
         "stocks": [{"code": c, "name": names.get(c, c), "weight": float(wd[c]), "risk": float(sig[i]), "ret": float(mu[i])}
                    for i, c in enumerate(enough)],
     })

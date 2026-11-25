@@ -88,6 +88,7 @@ function PortfolioView({ p }) {
         {items.map(([k, v, t]) => <div key={k} title={t}><dt>{k}</dt><dd>{v}</dd><small>{t}</small></div>)}
       </dl>
       {p.frontier && <FrontierChart p={p} />}
+      {p.replay && <ReplayChart r={p.replay} m={p.metrics} />}
       {p.frontier && (
         <p className="risk-msg">
           지금 조합의 위험은 같은 종목들로 만들 수 있는 가장 낮은 위험의 <b>{p.risk_vs_min.toFixed(1)}배</b>예요.
@@ -102,6 +103,20 @@ function PortfolioView({ p }) {
       <p className="note">지난 {p.window_years}년 일별 등락률로 계산했고 앞으로도 같다는 보장은 없어요. 비중을 바꾸라는 뜻이 아니라, 지금 조합의 위치를 보여 드리는 참고 정보예요.</p>
     </div>
   )
+}
+
+/** 종목 이름표: 비중 큰 종목부터 놓고, 이미 놓인 이름표와 겹치면 이름을 생략(점에 마우스를 올리면 보임) */
+function placeLabels(stocks, X, Y, W, reserved = []) {
+  const boxes = [...reserved]
+  return [...stocks].sort((a, b) => b.weight - a.weight).map((s) => {
+    const x = X(s.risk), y = Y(s.ret), w = s.name.length * 11 + 8
+    const right = x > W * 0.78
+    const x0 = right ? x - 6 - w : x + 6
+    const box = [x0, y - 8, x0 + w, y + 6]
+    const hit = boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])
+    if (!hit) boxes.push(box)
+    return { s, lx: right ? x - 6 : x + 6, anchor: right ? 'end' : 'start', show: !hit }
+  })
 }
 
 /** 효율적 투자선: 가로 위험(연 변동성), 세로 기대수익(지난 연평균). 종목 점, 투자선, 내 위치 */
@@ -127,11 +142,14 @@ function FrontierChart({ p }) {
         <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" className="axis">위험 (연 변동성) →</text>
         <text x={4} y={14} className="axis">↑ 수익 (지난 연평균)</text>
         <path d={line} className="fl" />
-        {p.stocks.map((s) => (
-          <g key={s.code}><circle cx={X(s.risk)} cy={Y(s.ret)} r={3.5} className="st" />
-            {/* 오른쪽 끝 점은 이름을 왼쪽에 (잘리지 않게) */}
-            <text x={X(s.risk) > W * 0.8 ? X(s.risk) - 6 : X(s.risk) + 6} y={Y(s.ret) + (X(s.risk) > W * 0.8 ? 16 : 4)}
-              textAnchor={X(s.risk) > W * 0.8 ? 'end' : 'start'} className="stl">{s.name}</text></g>
+        {placeLabels(p.stocks, X, Y, W, [
+          // 표시(최소분산·샤프 최대·내 조합) 이름표 자리를 먼저 비워 둔다
+          [X(p.min_var.risk) + 4, Y(p.min_var.ret) + 2, X(p.min_var.risk) + 100, Y(p.min_var.ret) + 20],
+          [X(p.max_sharpe.risk) - 130, Y(p.max_sharpe.ret) - 22, X(p.max_sharpe.risk) + 8, Y(p.max_sharpe.ret) + 6],
+          [X(p.me.risk) - 100, Y(p.me.ret) - 10, X(p.me.risk) + 10, Y(p.me.ret) + 10],
+        ]).map(({ s, lx, anchor, show }) => (
+          <g key={s.code}><circle cx={X(s.risk)} cy={Y(s.ret)} r={3.5} className="st"><title>{s.name} 비중 {(s.weight * 100).toFixed(0)}%</title></circle>
+            {show && <text x={lx} y={Y(s.ret) + 4} textAnchor={anchor} className="stl">{s.name}</text>}</g>
         ))}
         <g><rect x={X(p.min_var.risk) - 5} y={Y(p.min_var.ret) - 5} width={10} height={10} className="mv" />
           <text x={X(p.min_var.risk) + 8} y={Y(p.min_var.ret) + 14} className="lab">가장 낮은 위험</text></g>
@@ -210,5 +228,36 @@ function AiComment({ holdKey }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** 과거 재현: 지난 1년 지금 비중을 그대로 들고 있었다면 (코스피와 비교). 앞날 예측이 아니다 */
+function ReplayChart({ r, m }) {
+  const W = 600, H = 220, L = 44, R = 118, T = 14, B = 26
+  const all = [...r.mine, ...r.kospi, 0]
+  const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.08 || 1
+  const y0 = lo - pad, y1 = hi + pad
+  const X = (i) => L + (i / (r.dates.length - 1)) * (W - L - R)
+  const Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B)
+  const path = (arr) => arr.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('')
+  const ticks = Array.from({ length: 5 }, (_, i) => y0 + ((y1 - y0) * i) / 4)
+  const months = r.dates.map((d, i) => [d, i]).filter(([d], i, a) => i === 0 || d.slice(5, 7) !== a[i - 1][0].slice(5, 7))
+  const last = r.dates.length - 1
+  return (
+    <figure className="replay">
+      <h4>지난 1년, 지금 비중을 그대로 들고 있었다면 <small className="muted">과거 재현 · 앞날 예측이 아니에요</small></h4>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`지난 1년 내 조합 ${r.mine_pct}%, 코스피 ${r.kospi_pct}%`}>
+        {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} className="grid" /><text x={L - 6} y={Y(v) + 4} textAnchor="end">{v.toFixed(0)}%</text></g>)}
+        <line x1={L} x2={W - R} y1={Y(0)} y2={Y(0)} className="zero" />
+        {months.filter((_, k) => k % 2 === 0).map(([d, i]) => <text key={d} x={X(i)} y={H - 6} textAnchor="middle">{+d.slice(5, 7)}월</text>)}
+        <path d={path(r.kospi)} className="kospi" />
+        <path d={path(r.mine)} className="mine" />
+        <text x={X(last) + 6} y={Y(r.mine[last]) + 4} className="mine-l">내 조합 {r.mine_pct > 0 ? '+' : ''}{r.mine_pct}%</text>
+        <text x={X(last) + 6} y={Y(r.kospi[last]) + 4} className="kospi-l">코스피 {r.kospi_pct > 0 ? '+' : ''}{r.kospi_pct}%</text>
+      </svg>
+      <figcaption className="muted">
+        같은 기간 최대 하락: 내 조합 {(m.mdd_1y * 100).toFixed(0)}% · 코스피 {r.kospi_mdd}%. 비중을 매일 같게 유지했다고 가정한 계산이라 실제 계좌 수익률과 다를 수 있어요.
+      </figcaption>
+    </figure>
   )
 }

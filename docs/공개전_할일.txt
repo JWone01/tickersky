@@ -30,6 +30,7 @@ K-Sentiment 공개 전 꼭 할 일 (2026-11-17 UI 점검에서 나온 1단계 �
        - .env DEMO_CHAT=0, 데모 채팅 지우기: .venv/bin/python -m backend.demo_chat clear
        - 데모 커뮤니티 글·댓글·추천 지우기: .venv/bin/python -m backend.demo_board clear
        - 시연 계정 sky_demo 삭제 (보유 종목 6개 등록돼 있음)
+       - admin 시연 포트폴리오 지우기: .venv/bin/python -m backend.demo_portfolio clear admin
 
 코드로 못 고치는 것 (직접 정해야 함)
 [ ] 7. 투자매력도 등급 공개의 법률 검토 (유사투자자문업 해당 여부)
