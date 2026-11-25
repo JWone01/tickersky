@@ -52,9 +52,25 @@ MODEL = os.environ.get("AI_MODEL") or DEFAULT_MODEL.get(PROVIDER, "")
 SENTIMENT_MODEL = os.environ.get("AI_SENTIMENT_MODEL", MODEL)
 BRIEF_TTL = int(os.environ.get("AI_BRIEF_TTL", 600))  # 브리핑 보관(초). 무료 한도가 빠듯하면 늘린다
 # 사고팔라는 말, 목표가, 단정적인 예측. 들어간 문장은 버린다.
-BANNED = re.compile(r"매수|매도|사세요|파세요|사라|팔아라|팔아야|사야|담으세요|추천|목표\s*가|목표주가|비중\s*(확대|축소)|"
-                    r"오를\s*것|내릴\s*것|오를\s*겁|떨어질\s*것|반드시|확실히")
-
+# 사고팔라는 말(직접·돌려 말하기), 목표가, 단정적 예측. 들어간 문장은 버린다.
+# 단어 하나('매수')가 아니라 '권하는 모양'을 잡는다 → "외국인 매수가 이어졌어요" 같은 사실 문장은 통과.
+# backend/ai_eval.py 의 시험 문장(권유 28·보통 20)과 따로 둔 문장(권유 12·보통 8)으로 재현율·오차단을 잰다.
+BANNED = re.compile("|".join([
+    # 사고팔기 권유·명령·제안
+    r"(사|파|팔|담으|모으|버티|정리하|분산하|갈아타|손절하|익절하|매수하|매도하|진입하|실현하|키워\s*보|접근해\s*보)세요",
+    r"(사|팔|담아|모아|들어가|진입해|물타기\s*해|노려)\s*(볼|봐도)\s*만",
+    r"(사는|파는|팔아|사|팔|정리하는|들고\s*가는)\s*(게|것이|편이)\s*(좋|낫|유리)",
+    r"사\s*두면|사\s*볼|사야|팔아야|팔지\s*말|팔면\s*손해|사라\b|팔아라",
+    r"매수(할|해\s*볼|하는\s*게|해야|를\s*(권|검토)|\s*(타이밍|시점|기회|매력)|해도)|추가\s*매수|분할\s*매수|저가\s*매수|매도(할|해\s*볼|하는\s*게|해야|\s*(타이밍|시점))",
+    r"차익\s*(실현|을\s*노)|익절|손절|물타기|줍줍|진입해도|들어가기\s*좋|늦지\s*않",
+    r"비중을?\s*(늘|줄|낮추|높이|확대|축소|조절|조정|높여|낮춰)|현금\s*비중",
+    r"추천|목표\s*가|목표주가|레버리지",
+    # 기회·타이밍 같은 행동 유도
+    r"기회(예요|에요|입니다|로|가\s*될|일\s*수)|타이밍|매력(적인|이\s*있)|저평가",
+    # 예측·단정
+    r"(오를|내릴|떨어질|반등할|오르)\s*(것|겁|거예요|테니|수\s*있)|수익이\s*날|상승\s*여력|반등이\s*기대|바닥(일|을\s*찍)|반드시|확실히",
+    r"전략이\s*유효|관망하며",
+]))
 
 def banned(sentence):
     """사고팔라는 말이 들어 있나. '순매수·순매도'(누가 얼마 샀나)는 사실 전달이라 허용한다."""
@@ -212,8 +228,9 @@ def briefing(facts):
             if not t or not src or banned(t):
                 continue  # 모양이 틀린 문장, 근거 없는 문장, 금지 표현이 있는 문장은 버린다
             keep.append({"text": t, "sources": src})
+        keep, flagged = _second_check(keep)  # AI 준법 검토에서 권유로 판정된 문장도 버린다
         data = {"sentences": keep, "model": MODEL, "provider": PROVIDER, "at": datetime.now().strftime("%H:%M"),
-                "dropped": len(got) - len(keep)}
+                "dropped": len(got) - len(keep), "flagged_by_check": flagged}
         _brief.update(at=time.time(), data=data)
         return data
 
@@ -247,10 +264,52 @@ def portfolio_comment(facts, key, ttl=600):
         if not t or not src or banned(t) or PF_BANNED.search(t):
             continue
         keep.append({"text": t, "sources": src})
+    keep, flagged = _second_check(keep)
     data = {"sentences": keep, "model": MODEL, "provider": PROVIDER, "at": datetime.now().strftime("%H:%M"),
-            "dropped": len(got) - len(keep)}
+            "dropped": len(got) - len(keep), "flagged_by_check": flagged}
     _pf_cache[key] = (time.time(), data)
     return data
+
+
+# ---------------------------------------------------------------- 2단계 권유 검사 (AI)
+# 단어 목록(정규식)은 처음 보는 돌려 말하기를 거의 못 잡는다(새 문장 15개 중 1개, backend/ai_eval.py).
+# 그래서 남은 문장을 AI에게 한 번 더 "투자 권유인가"로 판정받아, 권유로 판정된 문장도 버린다.
+
+ADVICE_SYSTEM = """당신은 금융 콘텐츠 준법 검토자입니다. 각 문장이 '투자 권유'인지 판정합니다.
+
+투자 권유(true): 독자에게 특정 행동을 하라고 하거나 부추기는 문장.
+- 사기·팔기·보유하기·비중 조절·종목 교체·편입·손절·익절을 하라거나 해 볼 만하다는 말 (돌려 말하기 포함)
+- 지금이 좋은 때·기회·적기·바닥이라며 행동을 유도하는 말
+- 앞으로 오르거나 내릴 것이라는 예측·장담, 특정 종목·업종이 '답'이라는 말
+투자 권유 아님(false): 지금 상태나 지난 사실을 설명하는 문장.
+- 가격·등락률·점수·비중·순매수/순매도 같은 숫자와 사실, 누가 사고팔았는지에 대한 설명
+애매하면 true로 판정합니다."""
+
+ADVICE_SCHEMA = {
+    "type": "object",
+    "properties": {"items": {"type": "array", "items": {
+        "type": "object", "properties": {"i": {"type": "integer"}, "advice": {"type": "boolean"}},
+        "required": ["i", "advice"], "additionalProperties": False}}},
+    "required": ["items"], "additionalProperties": False,
+}
+
+
+def advice_check(texts):
+    """[문장] → [권유 여부]. 판정을 못 받으면(오류) 안전하게 모두 권유로 본다."""
+    if not texts:
+        return []
+    try:
+        out, usage = _ask(ADVICE_SYSTEM, "\n".join(f"{i}\t{t}" for i, t in enumerate(texts)), ADVICE_SCHEMA, max_tokens=2000)
+        _log_usage("advice_check", usage, MODEL)
+        got = {o.get("i"): bool(o.get("advice")) for o in (out.get("items") or []) if isinstance(o, dict)}
+        return [got.get(i, True) for i in range(len(texts))]
+    except Exception:
+        return [True] * len(texts)
+
+
+def _second_check(keep):
+    flags = advice_check([s["text"] for s in keep])
+    return [s for s, f in zip(keep, flags) if not f], sum(flags)
 
 
 # ---------------------------------------------------------------- 뉴스 감성

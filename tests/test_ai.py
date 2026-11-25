@@ -28,6 +28,7 @@ def test_briefing_drops_unsourced_and_banned(monkeypatch):
     ]}
     monkeypatch.setattr(ai, "_ask", lambda *a, **k: (fake, types.SimpleNamespace(input_tokens=1, output_tokens=1)))
     monkeypatch.setattr(ai, "_log_usage", lambda *a: None)
+    monkeypatch.setattr(ai, "advice_check", lambda texts: [False] * len(texts))  # 2단계 검사는 아래 따로 시험
     ai._brief.update(at=0, data=None)
     out = ai.briefing(facts)
     assert [s["text"] for s in out["sentences"]] == ["분위기는 34점 공포예요."]
@@ -64,6 +65,36 @@ def test_briefing_skips_malformed(monkeypatch):
     fake = {"sentences": ["문자열만", {"text": "", "sources": ["score"]}, {"text": "34점 공포예요.", "sources": ["score", 3]}]}
     monkeypatch.setattr(ai, "_ask", lambda *a, **k: (fake, types.SimpleNamespace(input_tokens=1, output_tokens=1)))
     monkeypatch.setattr(ai, "_log_usage", lambda *a: None)
+    monkeypatch.setattr(ai, "advice_check", lambda texts: [False] * len(texts))  # 2단계 검사는 아래 따로 시험
     ai._brief.update(at=0, data=None)
     out = ai.briefing(facts)
     assert [s["text"] for s in out["sentences"]] == ["34점 공포예요."]
+
+
+def test_second_check_drops_flagged(monkeypatch):
+    """2단계 AI 검사가 권유로 판정한 문장은 버린다."""
+    facts = [{"id": "score", "label": "점수", "value": "34점"}]
+    fake = {"sentences": [{"text": "분위기는 34점이에요.", "sources": ["score"]},
+                          {"text": "34점이면 용기를 내 볼 때예요.", "sources": ["score"]}]}
+    monkeypatch.setattr(ai, "_ask", lambda *a, **k: (fake, types.SimpleNamespace(input_tokens=1, output_tokens=1)))
+    monkeypatch.setattr(ai, "_log_usage", lambda *a: None)
+    monkeypatch.setattr(ai, "advice_check", lambda texts: ["용기" in t for t in texts])
+    ai._brief.update(at=0, data=None)
+    out = ai.briefing(facts)
+    assert [s["text"] for s in out["sentences"]] == ["분위기는 34점이에요."]
+    assert out["flagged_by_check"] == 1
+
+
+def test_advice_check_fails_safe(monkeypatch):
+    """판정을 못 받으면(오류) 모두 권유로 보고 버린다."""
+    def boom(*a, **k):
+        raise RuntimeError("혼잡")
+    monkeypatch.setattr(ai, "_ask", boom)
+    assert ai.advice_check(["아무 문장"]) == [True]
+
+
+def test_regex_set_no_false_blocks():
+    """1단계 정규식: 시험셋의 보통 문장을 막지 않고, 직접 권유는 잡는다 (돌려 말하기는 2단계 AI 몫)."""
+    from backend import ai_eval as ev
+    assert not [s for s in ev.NEUTRAL + ev.HOLDOUT_NEUTRAL + ev.FRESH_NEUTRAL if ev.blocked(s)]
+    assert all(ev.blocked(s) for s in ev.ADVICE[:12])

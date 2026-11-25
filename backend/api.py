@@ -902,6 +902,12 @@ def _ai_facts():
     return f
 
 
+@app.get("/api/ai/facts")
+def ai_facts():
+    """AI 브리핑에 넣는 근거 목록 (평가 스크립트·검토용. 공개된 시장 숫자만 있다)."""
+    return {"facts": _ai_facts()}
+
+
 @app.get("/api/ai/status")
 def ai_status():
     return {"enabled": ai.enabled(), "provider": ai.PROVIDER, "model": ai.MODEL, "sentiment_model": ai.SENTIMENT_MODEL}

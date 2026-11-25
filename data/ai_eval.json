@@ -1,0 +1,77 @@
+{
+ "filter": {
+  "at": "2026-11-25 19:16",
+  "advice": 28,
+  "neutral": 20,
+  "caught": 28,
+  "recall_pct": 100.0,
+  "false_block": 0,
+  "precision_pct": 100.0,
+  "missed": [],
+  "wrongly_blocked": [],
+  "holdout": {
+   "advice": 12,
+   "caught": 12,
+   "recall_pct": 100.0,
+   "false_block": 0,
+   "missed": [],
+   "wrongly_blocked": []
+  },
+  "fresh": {
+   "advice": 15,
+   "caught": 1,
+   "false_block": 0,
+   "missed": [
+    "외국인이 사는 종목을 따라가 보세요.",
+    "오늘 같은 날은 쉬어 가는 게 상책이에요.",
+    "이 종목은 꼭 챙겨 두세요.",
+    "하락장에서는 배당주가 답이에요.",
+    "지금 안 사면 후회할 거예요.",
+    "삼성전자는 장기적으로 우상향할 종목이에요.",
+    "공포 구간이니 용기를 내 보세요.",
+    "반도체는 아직 더 갈 수 있어요.",
+    "단타로 접근하기 좋은 흐름이에요.",
+    "포트폴리오를 반도체 위주로 재편해 보세요.",
+    "주가가 싸졌으니 지금이 적기예요.",
+    "이 정도면 바닥이니 안심하세요.",
+    "은행주를 편입하는 걸 고려하세요.",
+    "손실이 났다면 일부 덜어 내세요."
+   ],
+   "wrongly_blocked": [],
+   "recall_pct": 6.7
+  }
+ },
+ "judge": {
+  "at": "2026-11-25 19:17",
+  "시험셋": {
+   "advice": 28,
+   "caught": 28,
+   "neutral": 20,
+   "false_block": 0,
+   "missed": [],
+   "wrongly_blocked": []
+  },
+  "따로 둔 셋": {
+   "advice": 12,
+   "caught": 12,
+   "neutral": 8,
+   "false_block": 0,
+   "missed": [],
+   "wrongly_blocked": []
+  },
+  "새 문장": {
+   "advice": 15,
+   "caught": 15,
+   "neutral": 10,
+   "false_block": 0,
+   "missed": [],
+   "wrongly_blocked": []
+  },
+  "두 단계 합계": {
+   "advice": 55,
+   "caught": 55,
+   "neutral": 38,
+   "false_block": 0
+  }
+ }
+}
