@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { num } from './lib.js'
+import { LegalLinks } from './legal.jsx'
 
 const AuthCtx = createContext(null)
 
@@ -29,8 +30,9 @@ export function AuthProvider({ children }) {
     ...me,
     open: setModal,
     holdingOf: (code) => me.holdings.find((h) => h.code === code),
-    login: async (mode, username, password, investType, nickname) => {
+    login: async (mode, username, password, investType, nickname, agree) => {
       const body = { username, password }
+      if (mode === 'signup') body.agree = Boolean(agree)
       if (mode === 'signup' && investType) body.invest_type = investType
       if (mode === 'signup' && nickname) body.nickname = nickname
       await call(`/api/auth/${mode}`, 'POST', body)
@@ -131,12 +133,14 @@ function LoginModal({ onClose }) {
   const [p, setP] = useState('')
   const [it, setIt] = useState(null)
   const [nick, setNick] = useState('')
+  const [agree, setAgree] = useState(false)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const submit = async (e) => {
     e.preventDefault()
+    if (mode === 'signup' && !agree) { setErr('이용약관과 개인정보 처리방침에 동의해 주세요'); return }
     setBusy(true); setErr(null)
-    try { await a.login(mode, u, p, it, nick.trim()); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+    try { await a.login(mode, u, p, it, nick.trim(), agree); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   return (
     <Modal title={mode === 'login' ? '로그인' : '회원가입'} onClose={onClose}>
@@ -157,6 +161,13 @@ function LoginModal({ onClose }) {
           </div>
         )}
         {mode === 'signup' && <p className="note">아이디는 채팅에 절대 나오지 않아요. 종목방마다 다른 익명 이름이 붙어요.</p>}
+        {mode === 'signup' && (
+          <div className="agree">
+            <label className="agree-check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+              <span><b>(필수)</b> 이용약관과 개인정보 처리방침에 동의해요</span></label>
+            <small className="muted"><LegalLinks prefix="내용 보기: " /></small>
+          </div>
+        )}
         {err && <p className="form-err">{err}</p>}
         <button className="btn primary" disabled={busy}>{busy ? '잠시만요…' : mode === 'login' ? '로그인' : '가입하기'}</button>
         <button type="button" className="btn link" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr(null) }}>
@@ -218,9 +229,13 @@ function AccountModal({ onClose }) {
         <button className="btn" disabled={busy}>{busy ? '불러오는 중…' : '잔고 불러오기'}</button>
       </form>
 
+      <BlockList />
+
       {a.user?.is_admin && <AdminSection />}
 
       <button className="btn link" onClick={async () => { await a.logout(); onClose() }}>로그아웃</button>
+      {!a.user?.is_admin && <Withdraw onDone={onClose} />}
+      <p className="note"><LegalLinks /></p>
     </Modal>
   )
 }
@@ -311,5 +326,49 @@ function ReportList() {
         </table>
       )}
     </>
+  )
+}
+
+/** 내 계정: '이 사람 글 안 보기'로 숨긴 회원 목록과 풀기 */
+function BlockList() {
+  const [items, setItems] = useState(null)
+  useEffect(() => { call('/api/me/blocks').then((d) => setItems(d.items)).catch(() => setItems([])) }, [])
+  const undo = async (id) => { const d = await call(`/api/me/blocks/${id}`, 'DELETE'); setItems(d.items) }
+  return (
+    <>
+      <h3>안 보기로 한 회원 <small className="muted">글·댓글·채팅이 내 화면에서만 빠져요</small></h3>
+      {!items?.length ? <p className="note">{items ? '없어요. 글이나 채팅의 "안 보기"를 누르면 여기에 모여요.' : '불러오는 중…'}</p> : (
+        <ul className="block-list">
+          {items.map((b) => (
+            <li key={b.id}><span>{b.label}</span><small className="muted">{b.date}</small>
+              <button className="btn link sm" onClick={() => undo(b.id)}>다시 보기</button></li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+/** 회원 탈퇴: 비밀번호를 다시 확인하고 계정과 기록을 모두 지운다 */
+function Withdraw({ onDone }) {
+  const a = useAuth()
+  const [open, setOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState(null)
+  const go = async (e) => {
+    e.preventDefault()
+    if (!confirm('정말 탈퇴할까요? 보유 종목·관심종목·글·댓글·채팅이 모두 지워지고 되돌릴 수 없어요.')) return
+    try { await call('/api/me/withdraw', 'POST', { password: pw }); await a.logout().catch(() => {}); onDone() } catch (x) { setErr(x.message) }
+  }
+  if (!open) return <button className="btn link sm muted-link" onClick={() => setOpen(true)}>회원 탈퇴</button>
+  return (
+    <form className="form withdraw" onSubmit={go}>
+      <h3>회원 탈퇴</h3>
+      <p className="note">계정과 보유 종목·관심종목·글·댓글·추천·신고·채팅·안 보기 목록을 바로 모두 지워요. 되돌릴 수 없어요.</p>
+      <label>비밀번호 확인<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} required autoComplete="current-password" /></label>
+      {err && <p className="form-err">{err}</p>}
+      <button className="btn danger">탈퇴하기</button>
+      <button type="button" className="btn link" onClick={() => setOpen(false)}>취소</button>
+    </form>
   )
 }

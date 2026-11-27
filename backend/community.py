@@ -16,7 +16,7 @@ import time
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Cookie, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Cookie, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from sqlalchemy import (BigInteger, Column, Float, ForeignKey, Integer, MetaData, String, Table, Text,
                         UniqueConstraint, delete, func, insert, inspect, select, text, update)
@@ -38,6 +38,7 @@ users = Table(
     Column("is_bot", Integer, nullable=False, default=0),  # 데모 대화용 봇. 로그인 불가
     Column("invest_type", String(3)),  # 안정형 · 중립형 · 공격형. '내 주식 위험도'에 쓴다
     Column("nickname", String(12)),  # 게시판에 보이는 이름. 없으면 '개미-XXXX'
+    Column("agreed_at", BigInteger),  # 이용약관·개인정보 처리방침에 동의한 시각 (가입 때 필수)
 )
 sessions = Table(
     "sessions", meta,
@@ -80,6 +81,16 @@ watchlist = Table(
     Column("div_alert", Integer, nullable=False, default=1),  # 배당기준일 3일 전 알림
     Column("created", BigInteger, nullable=False),
     UniqueConstraint("user_id", "code"),
+)
+# '이 사람 글 안 보기': 차단한 회원의 게시판 글·댓글·채팅을 내 화면에서만 뺀다 (상대에게 알리지 않음)
+user_blocks = Table(
+    "user_blocks", meta,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("blocked_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("label", String(40), nullable=False),  # 차단 목록에 보일 이름 (닉네임 또는 '채팅 익명 이름 · 종목')
+    Column("created", BigInteger, nullable=False),
+    UniqueConstraint("user_id", "blocked_id"),
 )
 meta.create_all(db)
 
@@ -193,6 +204,7 @@ NICK = r"^[A-Za-z0-9_가-힣]{2,12}$"
 class Signup(Credentials):
     invest_type: InvestType | None = None
     nickname: str | None = Field(None, pattern=NICK)
+    agree: bool = False  # 이용약관·개인정보 처리방침 동의 (필수)
 
 
 def _nick_taken(c, nickname, me=None):
@@ -202,8 +214,39 @@ def _nick_taken(c, nickname, me=None):
     return c.execute(q).first() is not None
 
 
+# ---------------------------------------------------------------- 접속지(IP) 기준 제한
+# 아이디 기준 잠금만으로는 여러 아이디를 돌려 가며 비밀번호를 맞혀 보는 것을 막지 못한다.
+# 한 주소에서 10분 안에 로그인 실패 20번(회사·학교처럼 여러 명이 한 주소를 쓸 수 있어 넉넉하게),
+# 1시간 안에 가입 5번을 넘으면 잠시 막는다. 메모리에만 보관한다.
+# 서버 앞에 프록시(Render·nginx)가 있으면 TRUST_PROXY=1로 X-Forwarded-For의 첫 주소를 쓴다.
+TRUST_PROXY = os.environ.get("TRUST_PROXY", "0") not in ("0", "", "false")
+IP_MAX_FAILS, IP_LOCK_SEC = 20, 600
+SIGNUP_PER_IP, SIGNUP_WINDOW = 5, 3600
+_ip_fails: dict[str, list[float]] = {}
+_ip_signups: dict[str, list[float]] = {}
+
+
+def client_ip(request):
+    if TRUST_PROXY:
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def _recent(store, key, window, now):
+    lst = [t for t in store.get(key, []) if now - t < window]
+    store[key] = lst
+    return lst
+
+
 @router.post("/api/auth/signup")
-def signup(body: Signup, resp: Response):
+def signup(body: Signup, resp: Response, request: Request):
+    if not body.agree:
+        raise HTTPException(400, "이용약관과 개인정보 처리방침에 동의해 주세요")
+    ip, now = client_ip(request), time.time()
+    if len(_recent(_ip_signups, ip, SIGNUP_WINDOW, now)) >= SIGNUP_PER_IP:
+        raise HTTPException(429, "짧은 시간에 가입이 너무 많았어요. 잠시 뒤에 다시 시도해 주세요")
     with db.begin() as c:
         if c.execute(select(users.c.id).where(users.c.username == body.username)).first():
             raise HTTPException(409, "이미 있는 아이디예요")
@@ -211,7 +254,8 @@ def signup(body: Signup, resp: Response):
             raise HTTPException(409, "이미 쓰는 닉네임이에요")
         uid = c.execute(insert(users).values(username=body.username, pw_hash=_hash_pw(body.password),
                                              created=int(time.time()), invest_type=body.invest_type,
-                                             nickname=body.nickname)).inserted_primary_key[0]
+                                             nickname=body.nickname, agreed_at=int(time.time()))).inserted_primary_key[0]
+    _ip_signups[ip].append(now)
     _set_cookie(resp, _new_session(uid))
     return {"username": body.username}
 
@@ -222,9 +266,12 @@ _fails: dict[str, list[float]] = {}
 
 
 @router.post("/api/auth/login")
-def login(body: Credentials, resp: Response):
+def login(body: Credentials, resp: Response, request: Request):
     key = body.username.lower()
     now = time.time()
+    ip = client_ip(request)
+    if len(_recent(_ip_fails, ip, IP_LOCK_SEC, now)) >= IP_MAX_FAILS:
+        raise HTTPException(429, "이 접속지에서 로그인 실패가 너무 많았어요. 10분 뒤에 다시 시도해 주세요")
     recent = [t for t in _fails.get(key, []) if now - t < LOCK_SEC]
     if len(recent) >= MAX_FAILS:
         wait = int((LOCK_SEC - (now - recent[0])) // 60) + 1
@@ -233,6 +280,7 @@ def login(body: Credentials, resp: Response):
         row = c.execute(select(users).where(users.c.username == body.username)).first()
     if not row or not _check_pw(body.password, row.pw_hash):
         _fails[key] = recent + [now]
+        _ip_fails[ip].append(now)
         raise HTTPException(401, "아이디나 비밀번호가 맞지 않아요")
     _fails.pop(key, None)
     _set_cookie(resp, _new_session(row.id))
@@ -403,11 +451,52 @@ def _public(row):
             "time": datetime.fromtimestamp(row.created).strftime("%H:%M")}
 
 
+# ---------------------------------------------------------------- 이 사람 글 안 보기 (차단)
+
+_blocks: dict[int, set[int]] = {}  # 회원 → 차단한 회원들 (메모리 캐시, 쓸 때마다 갱신)
+
+
+def blocked_ids(user_id):
+    if not user_id:
+        return set()
+    if user_id not in _blocks:
+        with db.connect() as c:
+            _blocks[user_id] = {r[0] for r in c.execute(select(user_blocks.c.blocked_id)
+                                                        .where(user_blocks.c.user_id == user_id))}
+    return _blocks[user_id]
+
+
+def add_block(user_id, blocked_id, label):
+    with db.begin() as c:
+        if not c.execute(select(user_blocks.c.id).where(user_blocks.c.user_id == user_id,
+                                                        user_blocks.c.blocked_id == blocked_id)).first():
+            c.execute(insert(user_blocks).values(user_id=user_id, blocked_id=blocked_id, label=label[:40],
+                                                 created=int(time.time())))
+    _blocks.pop(user_id, None)
+
+
+def remove_block(user_id, block_id):
+    with db.begin() as c:
+        c.execute(delete(user_blocks).where(user_blocks.c.id == block_id, user_blocks.c.user_id == user_id))
+    _blocks.pop(user_id, None)
+
+
+def forget_user(user_id):
+    """회원 탈퇴 때 캐시에서도 지운다."""
+    _blocks.pop(user_id, None)
+    for s in _blocks.values():
+        s.discard(user_id)
+
+
 @router.get("/api/chat/{code}")
-def chat_history(code: str, limit: int = 50):
+def chat_history(code: str, limit: int = 50, ks_session: str | None = Cookie(None)):
+    me = user_from_token(ks_session)
+    q = select(messages).where(messages.c.code == code, messages.c.hidden == 0)
+    hide = blocked_ids(me["id"]) if me else set()
+    if hide:
+        q = q.where(messages.c.user_id.not_in(hide))
     with db.connect() as c:
-        rows = c.execute(select(messages).where(messages.c.code == code, messages.c.hidden == 0)
-                         .order_by(messages.c.id.desc()).limit(min(limit, 200))).all()
+        rows = c.execute(q.order_by(messages.c.id.desc()).limit(min(limit, 200))).all()
     return {"messages": [_public(r) for r in reversed(rows)]}
 
 
@@ -416,6 +505,7 @@ class Hub:
 
     def __init__(self, interval=1.0):
         self.rooms: dict[str, set[WebSocket]] = {}
+        self.user_of: dict[WebSocket, int] = {}  # 연결 → 로그인한 회원 (차단한 사람의 채팅을 빼고 보내려고)
         self.last: dict[str, dict] = {}
         self.last_post: dict[int, float] = {}
         self.interval = interval
@@ -448,6 +538,19 @@ class Hub:
     async def broadcast(self, code, msg):
         dead = []
         for ws in list(self.rooms.get(code, ())):
+            try:
+                await ws.send_json(msg)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.rooms[code].discard(ws)
+
+    async def broadcast_chat(self, code, msg, author_id):
+        """채팅 한 줄을 보내되, 글쓴이를 차단한 사람에게는 보내지 않는다."""
+        dead = []
+        for ws in list(self.rooms.get(code, ())):
+            if author_id in blocked_ids(self.user_of.get(ws)):
+                continue
             try:
                 await ws.send_json(msg)
             except Exception:
@@ -509,6 +612,8 @@ async def stock_socket(ws: WebSocket, code: str):
     user = await asyncio.to_thread(user_from_token, ws.cookies.get(COOKIE))
     room = hub.rooms.setdefault(code, set())
     room.add(ws)
+    if user:
+        hub.user_of[ws] = user["id"]
     hub.ensure_running()
     hello = {"type": "hello", "viewers": hub.viewers(code), "source": realtime.source_name(),
              "me": anon_name(user["id"], code) if user else None, "demo": hub.demo["on"]}
@@ -529,11 +634,12 @@ async def stock_socket(ws: WebSocket, code: str):
             if err:
                 await ws.send_json({"type": "error", "text": err})
             else:
-                await hub.broadcast(code, {"type": "chat", **msg})
+                await hub.broadcast_chat(code, {"type": "chat", **msg}, user["id"])
     except (WebSocketDisconnect, RuntimeError, ValueError, OSError):  # OSError: 보내는 중에 끊김(ClientDisconnected)
         pass
     finally:
         room.discard(ws)
+        hub.user_of.pop(ws, None)
         await hub.broadcast(code, {"type": "viewers", "viewers": hub.viewers(code)})
 
 

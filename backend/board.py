@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import (BigInteger, Column, ForeignKey, Integer, MetaData, String, Table, Text, UniqueConstraint,
                         and_, delete, func, insert, or_, select, update)
 
+from . import community as C
 from .community import BLOCK, SECRET, _require, _require_admin, holdings, messages, user_from_token, users
 from .db import engine as db
 
@@ -143,9 +144,14 @@ _names: dict[str, str] = {}
 
 
 @router.get("/api/posts")
-def list_posts(code: str = "", sort: Literal["new", "hot"] = "new", q: str = "", limit: int = 30, offset: int = 0):
-    """code='' 전체 · code='free' 자유 게시판만 · code=005930 그 종목 토론방."""
+def list_posts(code: str = "", sort: Literal["new", "hot"] = "new", q: str = "", limit: int = 30, offset: int = 0,
+               ks_session: str | None = Cookie(None)):
+    """code='' 전체 · code='free' 자유 게시판만 · code=005930 그 종목 토론방. 내가 차단한 회원의 글은 뺀다."""
     qy = _list_query()
+    me = user_from_token(ks_session)
+    hide = C.blocked_ids(me["id"]) if me else set()
+    if hide:
+        qy = qy.where(posts.c.user_id.not_in(hide))
     if code == "free":
         qy = qy.where(posts.c.code.is_(None))
     elif code:
@@ -177,8 +183,14 @@ def _detail(pid, me, count_view=False):
         p = c.execute(_list_query().add_columns(posts.c.body).where(posts.c.id == pid)).first()
         if not p:
             raise HTTPException(404, "글이 없거나 가려졌어요")
-        cs = c.execute(select(comments, users.c.nickname).join(users, users.c.id == comments.c.user_id)
-                       .where(comments.c.post_id == pid, comments.c.hidden == 0).order_by(comments.c.id)).all()
+        hide = C.blocked_ids(me["id"]) if me else set()
+        if p.user_id in hide:
+            raise HTTPException(404, "안 보기로 한 회원의 글이에요 (내 계정에서 풀 수 있어요)")
+        cq = (select(comments, users.c.nickname).join(users, users.c.id == comments.c.user_id)
+              .where(comments.c.post_id == pid, comments.c.hidden == 0))
+        if hide:
+            cq = cq.where(comments.c.user_id.not_in(hide))
+        cs = c.execute(cq.order_by(comments.c.id)).all()
         liked = bool(me and c.execute(select(post_likes).where(post_likes.c.post_id == pid,
                                                                post_likes.c.user_id == me["id"])).first())
     held = _holders([(p.user_id, p.code)] + [(x.user_id, p.code) for x in cs])
@@ -326,4 +338,88 @@ def moderate(target: Literal["post", "comment", "chat"], rid: int, body: Moderat
     _require_admin(ks_session)
     with db.begin() as c:
         c.execute(update(TARGETS[target]).where(TARGETS[target].c.id == rid).values(hidden=int(body.hidden)))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 이 사람 글 안 보기
+
+class BlockReq(BaseModel):
+    target: Literal["post", "comment", "chat"]
+    target_id: int
+
+
+@router.post("/api/me/blocks")
+def block_author(body: BlockReq, ks_session: str | None = Cookie(None)):
+    """글·댓글·채팅 한 줄의 글쓴이를 내 화면에서 뺀다. 상대에게는 알리지 않고, 회원 번호도 내보내지 않는다."""
+    u = _require(ks_session)
+    table = TARGETS[body.target]
+    with db.connect() as c:
+        row = c.execute(select(table.c.user_id).where(table.c.id == body.target_id)).first()
+        if not row:
+            raise HTTPException(404, "없는 글이에요")
+        who = c.execute(select(users.c.id, users.c.nickname, users.c.is_admin).where(users.c.id == row.user_id)).first()
+        anon = (c.execute(select(messages.c.anon, messages.c.code).where(messages.c.id == body.target_id)).first()
+                if body.target == "chat" else None)
+    if who.id == u["id"]:
+        raise HTTPException(400, "내 글은 숨길 수 없어요")
+    if who.is_admin:
+        raise HTTPException(400, "운영자 글은 숨길 수 없어요")
+    label = (f"채팅 {anon.anon} · {_names.get(anon.code, anon.code)}" if anon else nick(who.id, who.nickname))
+    C.add_block(u["id"], who.id, label)
+    return {"ok": True, "label": label}
+
+
+@router.get("/api/me/blocks")
+def my_blocks(ks_session: str | None = Cookie(None)):
+    u = _require(ks_session)
+    with db.connect() as c:
+        rows = c.execute(select(C.user_blocks.c.id, C.user_blocks.c.label, C.user_blocks.c.created)
+                         .where(C.user_blocks.c.user_id == u["id"]).order_by(C.user_blocks.c.id.desc())).all()
+    return {"items": [{"id": r.id, "label": r.label, "date": datetime.fromtimestamp(r.created).strftime("%Y.%m.%d")}
+                      for r in rows]}
+
+
+@router.delete("/api/me/blocks/{bid}")
+def unblock(bid: int, ks_session: str | None = Cookie(None)):
+    u = _require(ks_session)
+    C.remove_block(u["id"], bid)
+    return my_blocks(ks_session)
+
+
+# ---------------------------------------------------------------- 회원 탈퇴
+
+class Withdraw(BaseModel):
+    password: str = Field(min_length=1, max_length=100)
+
+
+@router.post("/api/me/withdraw")
+def withdraw(body: Withdraw, ks_session: str | None = Cookie(None)):
+    """회원 탈퇴: 비밀번호를 한 번 더 확인하고 계정과 그 회원이 남긴 기록을 모두 지운다
+    (보유 종목·관심종목·글·댓글·추천·신고·채팅·차단 목록·로그인 세션). 되돌릴 수 없다."""
+    u = _require(ks_session)
+    if u["is_admin"]:
+        raise HTTPException(400, "관리자 계정은 여기서 지울 수 없어요")
+    with db.connect() as c:
+        pw = c.execute(select(users.c.pw_hash).where(users.c.id == u["id"])).scalar()
+    if not C._check_pw(body.password, pw):
+        raise HTTPException(401, "비밀번호가 맞지 않아요")
+    uid = u["id"]
+    with db.begin() as c:
+        mine = select(posts.c.id).where(posts.c.user_id == uid).scalar_subquery()
+        my_cm = select(comments.c.id).where(or_(comments.c.user_id == uid, comments.c.post_id.in_(mine))).scalar_subquery()
+        my_ch = select(messages.c.id).where(messages.c.user_id == uid).scalar_subquery()
+        c.execute(delete(reports).where(or_(and_(reports.c.target == "post", reports.c.target_id.in_(mine)),
+                                            and_(reports.c.target == "comment", reports.c.target_id.in_(my_cm)),
+                                            and_(reports.c.target == "chat", reports.c.target_id.in_(my_ch)))))
+        c.execute(delete(comments).where(or_(comments.c.user_id == uid, comments.c.post_id.in_(mine))))
+        c.execute(delete(post_likes).where(or_(post_likes.c.user_id == uid, post_likes.c.post_id.in_(mine))))
+        c.execute(delete(reports).where(reports.c.user_id == uid))
+        c.execute(delete(posts).where(posts.c.user_id == uid))
+        c.execute(delete(messages).where(messages.c.user_id == uid))
+        c.execute(delete(holdings).where(holdings.c.user_id == uid))
+        c.execute(delete(C.watchlist).where(C.watchlist.c.user_id == uid))
+        c.execute(delete(C.user_blocks).where(or_(C.user_blocks.c.user_id == uid, C.user_blocks.c.blocked_id == uid)))
+        c.execute(delete(C.sessions).where(C.sessions.c.user_id == uid))
+        c.execute(delete(users).where(users.c.id == uid))
+    C.forget_user(uid)
     return {"ok": True}

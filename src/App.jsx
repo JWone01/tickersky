@@ -8,6 +8,7 @@ import { HeatmapCard, HotRoomsCard, useWide } from './home.jsx'
 import { FxPage } from './fxpage.jsx'
 import { MyStocksPage } from './mystocks.jsx'
 import { WhatIf } from './diagnose.jsx'
+import { LegalLinks } from './legal.jsx'
 import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
 import { WEATHER, WeatherIcon } from './weather.jsx'
@@ -180,6 +181,7 @@ export default function App() {
         투자 판단과 결과의 책임은 투자자 본인에게 있습니다. 채팅과 커뮤니티 글은 작성자 개인 의견이며 확인되지 않은 정보일 수 있습니다.
         AI 브리핑·코멘트·뉴스 긍정/부정은 AI(Google Gemini)가 이 사이트의 숫자와 뉴스 제목만으로 만든 참고 문장이며 틀릴 수 있습니다.
         시세 출처: 한국거래소(KRX) · 실시간 시세·뉴스·공시: 네이버 금융 또는 한국투자증권 · 환율: 하나은행 고시(네이버 금융), Yahoo Finance.
+        <span className="foot-legal"><LegalLinks /></span>
       </footer>
     </div>
     </AuthProvider>
@@ -1708,6 +1710,14 @@ function ChatPanel({ code, name, live, price }) {
     await fetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target: 'chat', target_id: id, reason: '채팅 신고' }) })
   }
+  // 이 사람 글 안 보기: 지금 화면에서 바로 빼고, 서버는 이후 이 사람의 채팅을 나에게 보내지 않는다
+  const [muted, setMuted] = useState(() => new Set())
+  const blockChat = async (m) => {
+    if (!confirm(`익명${m.anon.slice(0, 4)} 님의 채팅·글을 내 화면에서 뺄까요? 상대에게는 알리지 않아요. 내 계정에서 다시 볼 수 있어요.`)) return
+    const r = await fetch('/api/me/blocks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'chat', target_id: m.id }) })
+    if (r.ok) setMuted((s) => new Set(s).add(m.anon))
+  }
   const perMin = live.activity.reduce((a, b) => a + b, 0)
   const myRet = h && price ? (price / h.avg_price - 1) * 100 : null
   const canWrite = auth.user && (h || isAdmin) && !editing
@@ -1728,7 +1738,7 @@ function ChatPanel({ code, name, live, price }) {
       <div className="chat-wrap">
         <div className="chat-list" ref={listRef} onScroll={onScroll}>
           {count === 0 && <div className="state">아직 대화가 없어요. 첫 글을 남겨 보세요.</div>}
-          {live.messages.map((m) => (
+          {live.messages.filter((m) => !muted.has(m.anon)).map((m) => (
             <div key={m.id} className={`line ${m.anon === live.info.me ? 'mine' : ''} ${m.admin ? 'admin' : ''}`}>
               <time>{m.time}</time>
               {m.admin
@@ -1740,7 +1750,10 @@ function ChatPanel({ code, name, live, price }) {
               <span className="txt">{m.text}</span>
               {isAdmin && <button className="hide" onClick={() => hide(m.id)} aria-label="이 글 숨기기">숨기기</button>}
               {auth.user && !isAdmin && !m.admin && m.anon !== live.info.me && (
-                <button className="hide" onClick={() => reportChat(m.id)} aria-label="이 글 신고">신고</button>
+                <>
+                  <button className="hide" onClick={() => reportChat(m.id)} aria-label="이 글 신고">신고</button>
+                  <button className="hide" onClick={() => blockChat(m)} aria-label="이 사람 글 안 보기">안 보기</button>
+                </>
               )}
             </div>
           ))}

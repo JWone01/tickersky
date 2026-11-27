@@ -127,6 +127,14 @@ export function PostView({ id, onBack, onStock }) {
     setNote(d.already ? '이미 신고했어요' : d.hidden ? '신고가 모여 가려졌어요' : '신고했어요. 운영자가 확인해요')
   })
 
+  // 이 사람 글 안 보기: 글쓴이의 글·댓글·채팅이 내 화면에서 빠진다 (내 계정에서 다시 볼 수 있음)
+  const block = guard(async (target, rid, author) => {
+    if (!confirm(`${author} 님의 글·댓글·채팅을 내 화면에서 뺄까요? 상대에게는 알리지 않아요. 내 계정에서 다시 볼 수 있어요.`)) return
+    await send('/api/me/blocks', 'POST', { target, target_id: rid })
+    if (target === 'post') onBack()
+    else { setP((x) => ({ ...x, comment_list: x.comment_list.filter((c) => c.author !== author) })); setNote(`${author} 님의 글을 숨겼어요`) }
+  })
+
   if (err) return <div className="state">{err} <button className="btn link" onClick={onBack}>목록으로</button></div>
   if (!p) return <div className="state">불러오는 중…</div>
   return (
@@ -145,6 +153,7 @@ export function PostView({ id, onBack, onStock }) {
         <button className={`btn ${p.liked ? 'primary' : ''}`} onClick={like}>추천 {p.likes}</button>
         {p.can_delete && <button className="btn link sm" onClick={() => remove('post', p.id)}>지우기</button>}
         <button className="btn link sm muted-link" onClick={() => report('post', p.id)}>신고</button>
+        {!p.can_delete && <button className="btn link sm muted-link" onClick={() => block('post', p.id, p.author)}>이 사람 글 안 보기</button>}
       </div>
       {note && <p className="note">{note}</p>}
 
@@ -157,6 +166,7 @@ export function PostView({ id, onBack, onStock }) {
               <span>· {c.ago}</span>
               {c.can_delete && <button className="btn link sm" onClick={() => remove('comment', c.id)}>지우기</button>}
               <button className="btn link sm muted-link" onClick={() => report('comment', c.id)}>신고</button>
+              {!c.can_delete && <button className="btn link sm muted-link" onClick={() => block('comment', c.id, c.author)}>안 보기</button>}
             </p>
             <Body text={c.body} />
           </li>

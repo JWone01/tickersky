@@ -17,3 +17,5 @@ services:
         value: "0"
       - key: COOKIE_SECURE   # HTTPS 배포에서 로그인 쿠키를 암호화된 연결로만
         value: "1"
+      - key: TRUST_PROXY     # Render 프록시 뒤: 접속지 제한이 X-Forwarded-For의 실제 주소를 쓰도록
+        value: "1"

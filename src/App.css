@@ -1086,3 +1086,19 @@ a.strip-item:hover b { text-decoration: underline; }
 .att-valid { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; line-height: 1.55; }
 .att-valid a { margin-left: 4px; }
 .att-valid a { color: var(--accent); }
+
+/* 약관 동의 · 안 보기 목록 · 탈퇴 · 약관 글 */
+.agree { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.agree-check { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; font-size: 14px; color: var(--text) !important; }
+.agree-check input { width: 18px; height: 18px; }
+.legal-link { padding: 0 2px; }
+.foot-legal { display: block; margin-top: 6px; }
+.block-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.block-list li { display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.block-list li span { flex: 1; }
+.withdraw { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.btn.danger { background: var(--fear-2); color: #fff; border-color: transparent; }
+.legal { font-size: 14px; line-height: 1.65; }
+.legal h3 { font-size: 15px; margin: 16px 0 6px; }
+.legal ul { padding-left: 18px; margin: 0; }
+.legal-tbl td, .legal-tbl th { white-space: normal; text-align: left !important; }
