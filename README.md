@@ -6,6 +6,7 @@
 
 > *A Korean retail-investor dashboard: a rule-based market "weather" score (0–100) validated on 12 years of KRX data, a portfolio risk check (sector concentration, Markowitz frontier, PER/PBR vs. each stock's own 10-year range, crash replays), a pre-trade "what-if" simulator, and an LLM layer that only explains numbers — every sentence cites its source fact, and advice-like sentences are filtered in two stages. Built solo with Claude Code.*
 
+**▶ 바로 써 보기: https://tickersky.onrender.com** (무료 서버라 한동안 안 쓰면 잠들어 처음 열 때 30~60초 걸려요. 자료는 2026-11-27 마감 기준)  
 **▶ 시연 영상: https://youtu.be/CFkMsv7Behs** · 실행: [아래](#실행-방법) · 계산 규칙 전체: [docs/계산규칙.md](docs/계산규칙.md)
 
 ![홈 (넓은 화면)](docs/screens/home_wide.png)
