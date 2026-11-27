@@ -163,7 +163,7 @@ npm run smoke                            # 화면 자동 점검 (두 서버가 �
 
 - KRX 계정이 없으면 재무·수급 점수와 일부 홈 카드가 빠지고, AI 키가 없으면 AI 칸만 숨겨집니다.
 - 과거 검증·포트폴리오 분석·위기 재현은 전 종목 13년 시세가 필요합니다: `python -m backend.krx_daily backfill`(약 1시간). 무거운 작업은 `nohup nice -n 19 ionice -c3 ... &`로 뒤에서 돌리세요.
-- 배포: `npm run build` 후 `uvicorn` 하나로 화면·API·웹소켓이 함께 동작합니다. [Dockerfile](Dockerfile), [render.yaml](render.yaml). HTTPS에서는 `COOKIE_SECURE=1`, 프록시 뒤에서는 `TRUST_PROXY=1`(접속지 제한이 실제 주소를 보도록).
+- 배포: `npm run build` 후 `uvicorn` 하나로 화면·API·웹소켓이 함께 동작합니다. [Dockerfile](Dockerfile), [render.yaml](render.yaml). 이미지에는 계산이 끝난 시세·검증 자료(회원 정보 없음, [Release](https://github.com/JWone01/tickersky/releases))를 미리 넣어 켜질 때 다시 받지 않으며, 무료 512MB 안에 들도록 메모리를 줄였습니다(배포와 같은 조건 최대 약 420MB). HTTPS에서는 `COOKIE_SECURE=1`, 프록시 뒤에서는 `TRUST_PROXY=1`(접속지 제한이 실제 주소를 보도록).
 
 ---
 

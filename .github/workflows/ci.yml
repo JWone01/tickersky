@@ -31,3 +31,10 @@ jobs:
       - run: npm ci
       - run: npx oxlint src
       - run: npm run build
+
+  docker:  # 배포 이미지가 실제로 만들어지는지 (Render와 같은 Dockerfile)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t tickersky .
+      - run: docker run --rm -e AUTO_REFRESH=0 tickersky sh -c "ls -la data && python -c 'import backend.api'"
