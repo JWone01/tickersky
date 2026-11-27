@@ -111,6 +111,14 @@ def demo_risk_ai():
 def pf_facts(d):
     """내 주식 화면 숫자 → AI에게 줄 근거 목록 (id·이름·값). AI 문장은 이 id를 근거로 달아야 남는다."""
     f = [{"id": "market", "label": "지금 시장 분위기", "value": f"{d['market']['score']}점 ({d['market']['band']})"}]
+    hs = d["holdings"]
+    up = [h["name"] for h in hs if (h["ret_pct"] or 0) > 0]
+    down = [h["name"] for h in hs if (h["ret_pct"] or 0) < 0]
+    cost = sum(h["qty"] * h["avg"] for h in hs)
+    val = sum(h["value"] for h in hs)
+    f.append({"id": "total", "label": "전체 수익 (평균 단가 대비)",
+              "value": f"전체 {(val / cost - 1) * 100 if cost else 0:+.1f}%, 이익 {len(up)}종목"
+                       + (f", 손실 {len(down)}종목({'·'.join(down[:4])})" if down else ", 손실 종목 없음")})
     for i, h in enumerate(d["holdings"][:8]):
         f.append({"id": f"h{i + 1}", "label": f"보유 {h['name']} ({h['sector']})",
                   "value": f"비중 {h['share']}%, 평균 단가 대비 {h['ret_pct']:+.1f}%, 오늘 {h['today_pct'] or 0:+.2f}%"})
