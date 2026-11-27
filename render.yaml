@@ -15,3 +15,5 @@ services:
         sync: false
       - key: DEMO_CHAT
         value: "0"
+      - key: COOKIE_SECURE   # HTTPS 배포에서 로그인 쿠키를 암호화된 연결로만
+        value: "1"

@@ -12,6 +12,7 @@ import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
 import { WEATHER, WeatherIcon } from './weather.jsx'
 import { ValidationPanel } from './validation.jsx'
+import { AttractValidation } from './attractval.jsx'
 import { BoardPage, HotPostsCard, StockDiscuss } from './board.jsx'
 import { BANDS, bandOf, num, pct, tone, useApi, useCountUp, useLiveMarket, useLiveStock, useReady } from './lib.js'
 
@@ -1048,6 +1049,7 @@ function Backtest() {
         return (
           <div className="grid">
             <ValidationPanel />
+            <AttractValidation />
             <section className="card wide">
               <h2>분위기 점수, 앞날과 관계가 있었을까요?</h2>
               <p className="note">
@@ -1875,6 +1877,10 @@ function AttractPanel({ a, reasons, code }) {
 
   return (
     <div className="attract">
+      <p className="att-valid">
+        <b>참고:</b> 같은 규칙으로 2015~2026년 매달 다시 계산해 보니, 점수 상위 20% 종목과 하위 20% 종목의 다음 달 수익률에 <b>뚜렷한 차이가 없었어요</b>.
+        이 점수는 앞날을 맞히는 숫자가 아니라 지금의 재무·차트·수급을 한눈에 비교하는 상대 순위예요. <a href="#backtest">과거 검증 보기</a>
+      </p>
       <div className="att-cards">
         <div>
           <small>점수</small>

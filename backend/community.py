@@ -164,8 +164,12 @@ def _require_admin(token):
     return u
 
 
+# 배포(HTTPS)에서는 COOKIE_SECURE=1로 켜서 로그인 쿠키가 암호화된 연결로만 오가게 한다
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "0") not in ("0", "", "false")
+
+
 def _set_cookie(resp, token):
-    resp.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    resp.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=COOKIE_SECURE)
 
 
 def anon_name(user_id, code):

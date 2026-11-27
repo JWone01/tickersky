@@ -579,6 +579,16 @@ def _live_market():
     }
 
 
+@app.get("/api/validation/attract")
+def validation_attract():
+    """투자매력도 과거 검증: 매달 말 점수 5묶음의 다음 달 수익률 (판정 기준은 결과를 보기 전에 정함)."""
+    from . import validate_attract
+    v = validate_attract.load()
+    if not v:
+        raise HTTPException(404, "아직 검증 결과가 없어요 (python -m backend.validate_attract run)")
+    return v
+
+
 @app.get("/api/validation")
 def validation():
     """기존 지수와 새 지수(CNN 구조 참고)의 동행 타당성·사건 확인·예측 검증, 시장 폭 오차, 환율 교차검증."""

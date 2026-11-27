@@ -85,7 +85,7 @@ def fetch_one(d, days):
         if x is None:
             return False
         caps.append(pd.DataFrame({"code": x.index, "market": m, "marcap": x["시가총액"].values}))
-    cap = pd.concat(caps)
+    cap = pd.concat(caps).drop_duplicates("code", keep="first")
     f = krx._safe(stock.get_market_fundamental, ymd, market="ALL")
     if f is None:
         return False
@@ -101,7 +101,8 @@ def fetch_one(d, days):
             x = krx._safe(stock.get_market_net_purchases_of_equities, start, ymd, m, inv)
             if x is not None:
                 parts.append(x["순매수거래대금"])
-        flows[key] = pd.concat(parts) if parts else pd.Series(dtype=float)
+        # 20일 사이 코스닥 → 코스피로 옮긴 종목은 두 시장에 다 나오므로 더한다
+        flows[key] = pd.concat(parts).groupby(level=0).sum() if parts else pd.Series(dtype=float)
     flow = pd.DataFrame(flows)
     flow.index.name = "code"
     flow = flow.reset_index()
@@ -131,7 +132,11 @@ def fetch_year(year):
     todo = [d for d in month_ends(days) if d.startswith(str(year)) and d not in _done()]
     for d in todo:
         t = time.time()
-        ok = fetch_one(d, days)
+        try:
+            ok = fetch_one(d, days)
+        except Exception as e:  # 한 달이 실패해도 나머지는 받는다 (다음 실행 때 다시)
+            print(f"  {d} 오류: {type(e).__name__}: {e}", flush=True)
+            ok = False
         print(f"{d} {'완료' if ok else '실패(다음에 다시)'} {time.time() - t:.0f}초", flush=True)
 
 
@@ -320,7 +325,7 @@ def run(test_year=None, log=print):
         "verdict": {"h1": h1, "h2": h2, "h3": h3},
         "spread": {"mean": float(spread.mean()), "t": _tstat(spread), "win": float((spread > 0).mean())},
         "top": s_top, "bottom": s_bot, "all": s_all, "kospi": _stats(df["kospi"]), "hit": hit,
-        "groups": {q: _stats(df[f"q{q}"]) for q in range(1, k_groups + 1)},
+        "groups": {f"q{q}": _stats(df[f"q{q}"]) for q in range(1, k_groups + 1)},
         "periods": {"2015-2020": period("2015-01", "2020-12-31"), "2021-": period("2021-01", "2099-12-31")},
         "parts": parts, "by_grade": by_grade,
         "curve": {"dates": list(df.index), **curves},
