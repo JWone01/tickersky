@@ -6,7 +6,7 @@
 
 > *A Korean retail-investor dashboard: a rule-based market "weather" score (0–100) validated on 12 years of KRX data, a portfolio risk check (sector concentration, Markowitz frontier, PER/PBR vs. each stock's own 10-year range, crash replays), a pre-trade "what-if" simulator, and an LLM layer that only explains numbers — every sentence cites its source fact, and advice-like sentences are filtered in two stages. Built solo with Claude Code.*
 
-**▶ 바로 써 보기: https://tickersky.onrender.com** (무료 서버라 한동안 안 쓰면 잠들어 처음 열 때 30~60초 걸려요. 자료는 2026-11-27 마감 기준)  
+**▶ 바로 써 보기: https://tickersky.onrender.com** (무료 서버라 처음 열 때 느릴 수 있어요 → [한계 7](#한계와-다음-할-일))  
 **▶ 시연 영상: https://youtu.be/CFkMsv7Behs** · 실행: [아래](#실행-방법) · 계산 규칙 전체: [docs/계산규칙.md](docs/계산규칙.md)
 
 ![홈 (넓은 화면)](docs/screens/home_wide.png)
@@ -177,6 +177,7 @@ npm run smoke                            # 화면 자동 점검 (두 서버가 �
 4. **보유 확인**: 직접 입력은 거짓을 막지 못합니다. 한국투자증권 연결은 실제 계좌로 아직 시험하지 않았습니다.
 5. **약관은 초안**: 가입 때 필수 동의·회원 탈퇴·안 보기·접속지 제한은 있지만, 이용약관·개인정보 처리방침 문구는 법률 검토 전 초안입니다.
 6. **운영 규모**: 웹소켓이 서버 프로세스 하나에 묶여 있어 여러 대로 늘리려면 Redis 같은 공용 방송 채널이 필요합니다.
+7. **무료 서버로 시연 중**: 체험 주소는 무료 서버(메모리 512MB)라 한동안 쓰지 않으면 잠들어 처음 열 때 30~60초 걸립니다. 매일 자동 수집은 메모리가 부족해 꺼 두어, 점수·등급·검증 자료는 2026-11-27 마감 기준입니다(현재가·지수·환율·뉴스는 실시간). 정식 운영 때는 유료 서버로 옮겨 매일 수집을 켭니다.
 
 **다음 할 일**
 - [x] 큰 파일 나누기(`App.jsx` 1,950줄 → 화면별 10개 파일, `api.py` 1,170줄 → 기능별 경로 5개)와 화면 자동 점검(`npm run smoke`)
