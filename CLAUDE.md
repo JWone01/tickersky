@@ -23,7 +23,9 @@ AI 코딩 도구(Claude Code 등)와 사람이 이 저장소에서 일할 때 �
 
 ## 실행
 - 백엔드 `.venv/bin/uvicorn backend.api:app --port 5281`, 화면 `npm run dev` (5280, `/api` 프록시)
-- 테스트 `.venv/bin/python -m pytest -q tests` (네트워크·DB 없이), 린트 `npx oxlint src`, 빌드 `npm run build`
+- 테스트는 바꾼 파일에 해당하는 것만 (예: `.venv/bin/python -m pytest -q tests/test_portfolio.py`, 네트워크·DB 없이), 린트 `npx oxlint src`, 빌드 `npm run build`, 화면 점검 `npm run smoke`(두 서버가 켜진 상태). 모두 `nice -n 19 ionice -c3 timeout 300`으로, 한 번에 하나씩
+- 공용 서버: 시작 전 `uptime`·`free -h`로 부하 확인, load가 CPU 수(16)보다 높으면 멈추고 알린다. 병렬 실행(-n, -j) 금지
+- 매일 자동 수집: 평일 16:30 이후 API 서버가 `backend/scheduler.py`로 한 번 돌린다(`AUTO_REFRESH=0`이면 끔)
 - CI: `.github/workflows/ci.yml` (커밋마다 테스트·린트·빌드)
 
 ## 작업 방식

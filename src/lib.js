@@ -197,3 +197,13 @@ export function useLiveStock(code, authKey) {
   }
   return { quote, ticks, messages, info, error, send, activity }
 }
+
+/** 1분마다 다시 받는 주소 */
+export function usePolling(path, ms = 60000) {
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), ms)
+    return () => clearInterval(t)
+  }, [ms])
+  return useApi(path, [tick])
+}

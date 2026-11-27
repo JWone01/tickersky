@@ -3,6 +3,7 @@
     .venv/bin/python -m backend.pipeline
 """
 import json
+import os
 import time
 
 import pandas as pd
@@ -102,7 +103,7 @@ def main():
             pass  # 첫 실행이면 테이블이 없다
         history.to_sql("stock_score_history", conn, if_exists="append", index=False)
 
-    if krx.enabled():
+    if krx.enabled() and os.environ.get("PIPELINE_SKIP_V2") != "1":  # 자동 수집에서는 건너뜀 (쓰지 않는 후보 지수)
         print("   + 새 지수(CNN 구조 참고): 올해 전 종목 시세·채권 금리·외국인 수급을 이어 받고 검증")
         try:
             _update_v2()

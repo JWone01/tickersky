@@ -130,9 +130,11 @@ flowchart LR
 | `backend/portfolio.py` | 포트폴리오 이론(효율적 투자선·베타·VaR·낙폭), 가치 진단, 위기 재현 |
 | `backend/ai.py` · `ai_eval.py` | AI 브리핑·코멘트·뉴스 감성, 근거 확인·권유 2단계 거르기, 평가 세트 |
 | `backend/validate_index.py` · `validate_attract.py` | 시장 날씨·투자매력도 과거 검증 (기준 먼저) |
-| `backend/api.py` · `community.py` · `board.py` | API, 회원·보유·채팅·웹소켓, 게시판 |
-| `src/` | React 화면 (홈·내 주식·커뮤니티·종목·환율·과거 검증) |
-| `tests/` | 계산 엔진·포트폴리오·가치·위기·AI 안전장치 테스트 75개 (네트워크·DB 없이 1초 안) |
+| `backend/api.py` · `state.py` · `routes/` | API 앱(70줄)과 공용 상태, 기능별 경로: `market`(홈·검증)·`stocks`(종목·뉴스·배당)·`fx`(환율)·`mine`(내 주식 진단)·`ai_routes`(AI) |
+| `backend/community.py` · `board.py` | 회원·보유·채팅·웹소켓·안 보기, 게시판·신고·탈퇴 |
+| `backend/scheduler.py` | 매일 자동 수집 (평일 16:30, 낮은 우선순위 별도 프로세스) |
+| `src/` | React 화면. 화면별 파일: `dashboard`(홈)·`stocks`·`stockchart`·`chat`·`attract`·`mystocks`·`diagnose`·`board`·`fxpage`·`backtest`, 공용 `ui`·`format`·`lib`. `App.jsx`는 주소·탭만(약 120줄) |
+| `tests/` · `scripts/smoke.mjs` | 계산 엔진·포트폴리오·가치·위기·AI 안전장치·접속지 제한·자동 수집 테스트 80개(네트워크·DB 없이 1초 안), 화면 자동 점검(8개 화면 × 3가지 폭: 스크립트 오류·API 실패·가로 넘침) |
 
 테이블·API·파일별 설명은 [docs/계산규칙.md](docs/계산규칙.md#구조)에 있습니다.
 
@@ -154,7 +156,10 @@ cp .env.sample .env        # 선택: KRX_ID·KRX_PW(재무·수급), GEMINI_API_
 
 .venv/bin/uvicorn backend.api:app --port 5281
 npm run dev                              # → http://127.0.0.1:5280
+npm run smoke                            # 화면 자동 점검 (두 서버가 켜진 상태에서)
 ```
+
+- **매일 자동 수집**: 서버가 켜져 있으면 평일 16:30(한국 시간) 이후 하루 한 번 데이터를 새로 받고 화면에 반영합니다. 다른 작업에 방해되지 않게 가장 낮은 우선순위의 별도 프로세스로 돌고(5분 제한), 기록은 `data/auto_refresh.log`. 끄려면 `.env`에 `AUTO_REFRESH=0`, 시각은 `AUTO_REFRESH_AT=16:30`.
 
 - KRX 계정이 없으면 재무·수급 점수와 일부 홈 카드가 빠지고, AI 키가 없으면 AI 칸만 숨겨집니다.
 - 과거 검증·포트폴리오 분석·위기 재현은 전 종목 13년 시세가 필요합니다: `python -m backend.krx_daily backfill`(약 1시간). 무거운 작업은 `nohup nice -n 19 ionice -c3 ... &`로 뒤에서 돌리세요.
@@ -173,9 +178,10 @@ npm run dev                              # → http://127.0.0.1:5280
 6. **운영 규모**: 웹소켓이 서버 프로세스 하나에 묶여 있어 여러 대로 늘리려면 Redis 같은 공용 방송 채널이 필요합니다.
 
 **다음 할 일**
-- [ ] 큰 파일 나누기(`src/App.jsx`, `backend/api.py`)와 화면 자동 테스트(e2e)
+- [x] 큰 파일 나누기(`App.jsx` 1,950줄 → 화면별 10개 파일, `api.py` 1,170줄 → 기능별 경로 5개)와 화면 자동 점검(`npm run smoke`)
 - [ ] 홈 점수의 시장 폭을 상장폐지 포함 전 종목으로 교체(생존 편향) → 검증 표 갱신
-- [ ] 매일 자동 수집, 사이트를 닫아도 오는 알림(웹 푸시)
+- [x] 매일 자동 수집 (평일 16:30, 낮은 우선순위)
+- [ ] 사이트를 닫아도 오는 알림(웹 푸시), 한국투자증권 실제 계좌 연결 시험
 - [ ] 공개 전 남은 일: 등급 공개 법률 검토, 정식 시세 계약, 약관의 운영자 정보 ([docs/공개전_할일.txt](docs/공개전_할일.txt))
 - [x] 데모 데이터 삭제, 가입 시 약관·개인정보 동의, 회원 탈퇴, '이 사람 글 안 보기', 접속지 기준 로그인·가입 제한
 
