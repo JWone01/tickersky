@@ -21,3 +21,13 @@ def test_recent_drops_old_entries():
     assert C._recent(store, "ip", 60, 100.0) == [50.0, 95.0]
     assert store["ip"] == [50.0, 95.0]
     assert C._recent(store, "new", 60, 100.0) == [] and "new" in store
+
+
+def test_signup_requires_age_and_agreement():
+    import pytest
+    from fastapi import HTTPException
+    base = {"username": "zz_age", "password": "zzpassword1"}
+    for extra, msg in [({"agree": True}, "14세"), ({"age14": True}, "동의")]:
+        with pytest.raises(HTTPException) as e:
+            C.signup(C.Signup(**base, **extra), None, _req("1.1.1.1"))
+        assert e.value.status_code == 400 and msg in e.value.detail

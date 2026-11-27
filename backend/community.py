@@ -205,6 +205,7 @@ class Signup(Credentials):
     invest_type: InvestType | None = None
     nickname: str | None = Field(None, pattern=NICK)
     agree: bool = False  # 이용약관·개인정보 처리방침 동의 (필수)
+    age14: bool = False  # 만 14세 이상 확인 (필수, 14세 미만은 법정대리인 동의가 필요해 받지 않음)
 
 
 def _nick_taken(c, nickname, me=None):
@@ -244,6 +245,8 @@ def _recent(store, key, window, now):
 def signup(body: Signup, resp: Response, request: Request):
     if not body.agree:
         raise HTTPException(400, "이용약관과 개인정보 처리방침에 동의해 주세요")
+    if not body.age14:
+        raise HTTPException(400, "만 14세 이상만 가입할 수 있어요")
     ip, now = client_ip(request), time.time()
     if len(_recent(_ip_signups, ip, SIGNUP_WINDOW, now)) >= SIGNUP_PER_IP:
         raise HTTPException(429, "짧은 시간에 가입이 너무 많았어요. 잠시 뒤에 다시 시도해 주세요")

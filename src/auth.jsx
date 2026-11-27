@@ -30,9 +30,9 @@ export function AuthProvider({ children }) {
     ...me,
     open: setModal,
     holdingOf: (code) => me.holdings.find((h) => h.code === code),
-    login: async (mode, username, password, investType, nickname, agree) => {
+    login: async (mode, username, password, investType, nickname, agree, age14) => {
       const body = { username, password }
-      if (mode === 'signup') body.agree = Boolean(agree)
+      if (mode === 'signup') { body.agree = Boolean(agree); body.age14 = Boolean(age14) }
       if (mode === 'signup' && investType) body.invest_type = investType
       if (mode === 'signup' && nickname) body.nickname = nickname
       await call(`/api/auth/${mode}`, 'POST', body)
@@ -134,13 +134,15 @@ function LoginModal({ onClose }) {
   const [it, setIt] = useState(null)
   const [nick, setNick] = useState('')
   const [agree, setAgree] = useState(false)
+  const [age14, setAge14] = useState(false)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const submit = async (e) => {
     e.preventDefault()
+    if (mode === 'signup' && !age14) { setErr('만 14세 이상만 가입할 수 있어요'); return }
     if (mode === 'signup' && !agree) { setErr('이용약관과 개인정보 처리방침에 동의해 주세요'); return }
     setBusy(true); setErr(null)
-    try { await a.login(mode, u, p, it, nick.trim(), agree); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+    try { await a.login(mode, u, p, it, nick.trim(), agree, age14); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   return (
     <Modal title={mode === 'login' ? '로그인' : '회원가입'} onClose={onClose}>
@@ -163,6 +165,8 @@ function LoginModal({ onClose }) {
         {mode === 'signup' && <p className="note">아이디는 채팅에 절대 나오지 않아요. 종목방마다 다른 익명 이름이 붙어요.</p>}
         {mode === 'signup' && (
           <div className="agree">
+            <label className="agree-check"><input type="checkbox" checked={age14} onChange={(e) => setAge14(e.target.checked)} />
+              <span><b>(필수)</b> 만 14세 이상이에요</span></label>
             <label className="agree-check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
               <span><b>(필수)</b> 이용약관과 개인정보 처리방침에 동의해요</span></label>
             <small className="muted"><LegalLinks prefix="내용 보기: " /></small>
