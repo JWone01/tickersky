@@ -1,6 +1,6 @@
 # TickerSky · 주식날씨
 
-[![CI](https://github.com/JWone01/MY-board/actions/workflows/ci.yml/badge.svg)](https://github.com/JWone01/MY-board/actions/workflows/ci.yml)
+[![CI](https://github.com/JWone01/tickersky/actions/workflows/ci.yml/badge.svg)](https://github.com/JWone01/tickersky/actions/workflows/ci.yml)
 
 **한국 증시의 분위기를 0~100점 "날씨"로 요약하고, 내 주식이 어디에 얼마나 몰려 있는지 — 업종·변동성·PER·PBR·과거 하락장까지 — 숫자로 보여 주는 개인 투자자용 웹 서비스.** 보유자끼리만 쓰는 종목 채팅과 게시판이 함께 있습니다.
 

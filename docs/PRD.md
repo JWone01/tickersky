@@ -102,7 +102,7 @@ TickerSky · 주식날씨 — 한국 증시 분위기 지수, 내 주식 위험�
 | 프론트엔드 | React 19 · Vite, 직접 그린 SVG 차트 |
 | 백엔드 | Python · FastAPI · 웹소켓 |
 | 계산 | pandas · numpy (최적화도 numpy로 직접 구현) |
-| DB | SQLite (기본), MySQL 선택. 과제용 MySQL: `sql/kstock.sql`, PHP 화면: `php/kstock/` |
+| DB | SQLite (기본), MySQL 선택 |
 | 인증 | 아이디 + 비밀번호(scrypt), httpOnly 쿠키 세션, 로그인 5회 실패 잠금 |
 | AI | Google Gemini API 무료 등급(gemini-3.5-flash-lite, 카드 없음). OpenRouter 무료 모델·Claude로도 바꿀 수 있음. 키는 `.env` |
 
