@@ -108,7 +108,8 @@ const ROWS = [
   ['1년 변동 폭', (b) => pc(b.vol, 1), 'vol', dP],
   ['시장 따라 움직이는 정도', (b) => (b.beta == null ? '–' : `${b.beta.toFixed(2)}배`), 'beta', dX(2)],
   ['최근 1년 최대 하락', (b) => pc(b.mdd_1y, 1), 'mdd_1y', dP],
-  ['실제 분산 효과', (b) => (b.effective_n == null ? '–' : `${b.effective_n.toFixed(1)}종목`), 'effective_n', dX(1)],
+  ['비중으로 본 분산', (b) => (b.effective_n == null ? '–' : `${b.effective_n.toFixed(1)}종목`), 'effective_n', dX(1)],
+  ['따로 움직이는 종목 수', (b) => (b.effective_bets == null ? '–' : `${b.effective_bets.toFixed(1)}개`), 'effective_bets', dX(1)],
   ['내 주식 PER', (b) => x(b.per), 'per', dX(1)],
   ['내 주식 PBR', (b) => x(b.pbr, 2), 'pbr', dX(2)],
   ['배당수익률', (b) => (b.div == null ? '–' : `${b.div.toFixed(2)}%`), 'div', (d) => (Math.abs(d) < 0.005 ? null : `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(2)}%p`)],
@@ -123,18 +124,22 @@ export function WhatIf({ code, name }) {
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  if (!a.user) {
+  const [demo, setDemo] = useState(false) // 로그인 없이 예시 포트폴리오로
+  if (!a.user && !demo) {
     return (
       <div className="whatif">
         <p>로그인하고 보유 종목을 등록하면, <b>{name}</b>을(를) 내 주식에 더했을 때 쏠림·변동성·PER·과거 하락장 숫자가 어떻게 바뀌는지 미리 계산해 볼 수 있어요.</p>
-        <button className="btn primary" onClick={() => a.open('login')}>로그인 / 회원가입</button>
+        <div className="btn-row">
+          <button className="btn primary" onClick={() => setDemo(true)}>예시 포트폴리오로 해 보기</button>
+          <button className="btn" onClick={() => a.open('login')}>로그인 / 회원가입</button>
+        </div>
       </div>
     )
   }
   const run = async (amt = amount) => {
     setBusy(true); setErr(null)
     try {
-      const r = await fetch(`/api/me/whatif?code=${code}&amount=${Math.round(amt)}`)
+      const r = await fetch(`/api/${a.user ? 'me' : 'demo'}/whatif?code=${code}&amount=${Math.round(amt)}`)
       const d = await r.json()
       if (!r.ok) throw new Error(d.detail || '계산하지 못했어요')
       setRes(d)
@@ -144,7 +149,7 @@ export function WhatIf({ code, name }) {
   return (
     <div className="whatif">
       <p className="whatif-lead">
-        <b>{name}</b>을(를) 지금 내 주식에 더하면 숫자가 어떻게 바뀌는지 미리 계산해요. 실제 주문과는 관계없어요.
+        <b>{name}</b>을(를) {a.user ? '지금 내 주식' : <>예시 포트폴리오 <small className="muted">(삼성전자·SK하이닉스 등 6종목, 3,000만원)</small></>}에 더하면 숫자가 어떻게 바뀌는지 미리 계산해요. 실제 주문과는 관계없어요.
       </p>
       <form className="whatif-form" onSubmit={(e) => { e.preventDefault(); run() }}>
         <label>더해 볼 금액

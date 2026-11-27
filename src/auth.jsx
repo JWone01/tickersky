@@ -265,6 +265,7 @@ function NicknameField() {
 }
 
 export function SourceBadge({ source }) {
+  if (source === 'demo') return <span className="vbadge">예시</span>
   return source === 'kis'
     ? <span className="vbadge ok">증권사 확인</span>
     : <span className="vbadge">직접 입력</span>

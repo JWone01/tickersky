@@ -107,24 +107,39 @@ def _prices_of(codes, fallback):
     return {c: (q.get(c) or {}).get("price") or fallback.get(c) for c in codes}, q
 
 
-@router.get("/api/me/risk")
-def my_risk(ks_session: str | None = Cookie(None)):
-    """시장 분위기 + 내 보유 종목의 업종 쏠림 + 투자성향 + 가치 진단 + 위기 재현. 사고팔라는 말은 하지 않는다."""
-    u = user_from_token(ks_session)
-    if not u:
-        raise HTTPException(401, "로그인이 필요해요")
+# ---------------------------------------------------------------- 예시 포트폴리오 (로그인 없이 체험)
+# 처음 온 사람이 가입·입력 없이 진단 전체를 볼 수 있게 하는 가상의 보유 목록. 종목을 고른 이유는 '흔한 개인 투자자
+# 조합'(반도체 쏠림 + 대형주 몇 개)일 뿐 추천이 아니다. 금액(원)과 평균 단가 비율(지금 가격 대비)로 정해 두고
+# 수량·평균 단가는 그날 가격으로 계산한다.
+DEMO_HOLDINGS = [  # (코드, 금액, 평균 단가 ÷ 지금 가격)
+    ("005930", 12_000_000, 0.80), ("000660", 8_000_000, 0.70), ("035420", 4_000_000, 1.15),
+    ("005380", 3_000_000, 0.95), ("105560", 2_000_000, 0.85), ("068270", 1_000_000, 1.10),
+]
+
+
+def demo_holdings():
+    prices, _ = _prices_of([c for c, _, _ in DEMO_HOLDINGS], {})
+    out = {}
+    for c, amt, k in DEMO_HOLDINGS:
+        p = prices.get(c)
+        if p:
+            out[c] = {"code": c, "qty": max(1, round(amt / p)), "avg_price": round(p * k, -1) or p, "source": "demo"}
+    return out
+
+
+def _risk_view(hs, invest_type):
+    """보유 목록(list of {code, qty, avg_price, source})으로 내 주식 화면 전체 숫자를 만든다."""
     live = _live["data"]
     score = live["score"] if live else r(S.idx["score"].iloc[-1], 1)
-    out = {"invest_type": u["invest_type"], "market": {"score": score, "band": E.band_of(score)},
+    out = {"invest_type": invest_type, "market": {"score": score, "band": E.band_of(score)},
            "count": 0, "sectors": [], "level": None, "message": None, "warnings": []}
-    hs = list(_holdings_of(u["id"]).values())
     if not hs:
         return out
     prices, q = _prices_of([h["code"] for h in hs], {h["code"]: h["avg_price"] for h in hs})  # 시세를 못 받으면 평균 단가로
     values = {h["code"]: h["qty"] * prices[h["code"]] for h in hs}
     lst = live_listing()
     names = dict(zip(lst["code"], lst["name"]))
-    a = _assess(values, prices, names, u["invest_type"])
+    a = _assess(values, prices, names, invest_type)
     total = a.pop("total")
     # 내 보유 목록: 평균 단가 대비 수익률, 오늘 등락, 비중 (값이 큰 순)
     mine = sorted(({"code": h["code"], "name": names.get(h["code"], h["code"]), "qty": h["qty"], "avg": h["avg_price"],
@@ -136,6 +151,27 @@ def my_risk(ks_session: str | None = Cookie(None)):
     return {**out, **a, "count": len(hs), "holdings": mine}
 
 
+@router.get("/api/me/risk")
+def my_risk(ks_session: str | None = Cookie(None)):
+    """시장 분위기 + 내 보유 종목의 업종 쏠림 + 투자성향 + 가치 진단 + 위기 재현. 사고팔라는 말은 하지 않는다."""
+    u = user_from_token(ks_session)
+    if not u:
+        raise HTTPException(401, "로그인이 필요해요")
+    return _risk_view(list(_holdings_of(u["id"]).values()), u["invest_type"])
+
+
+_demo_cache = {"at": 0.0, "data": None}
+
+
+@router.get("/api/demo/risk")
+def demo_risk():
+    """예시 포트폴리오로 본 내 주식 화면 (로그인 없이). 계산이 무거워 1분 보관한다."""
+    if time.time() - _demo_cache["at"] > 60 or _demo_cache["data"] is None:
+        _demo_cache["data"] = {**_risk_view(list(demo_holdings().values()), None), "demo": True}
+        _demo_cache["at"] = time.time()
+    return _demo_cache["data"]
+
+
 def _brief(a):
     """담기 전 점검용 요약 숫자."""
     m = a["portfolio"].get("metrics") or {}
@@ -143,6 +179,7 @@ def _brief(a):
     st = {e["name"]: e.get("mine") for e in a.get("stress", []) if e.get("ok")}
     return {"top_sector": a["sectors"][0], "level": a["level"], "message": a["message"],
             "vol": m.get("vol"), "beta": m.get("beta"), "mdd_1y": m.get("mdd_1y"), "effective_n": m.get("effective_n"),
+            "effective_bets": m.get("effective_bets"),
             "per": (v.get("mine") or {}).get("per"), "pbr": (v.get("mine") or {}).get("pbr"),
             "div": (v.get("mine") or {}).get("div"), "loss_share": v.get("loss_share"), "rich_share": v.get("rich_share"),
             "stress": st}
@@ -155,13 +192,22 @@ def my_whatif(code: str, amount: float = 1_000_000, ks_session: str | None = Coo
     u = user_from_token(ks_session)
     if not u:
         raise HTTPException(401, "로그인이 필요해요")
+    return _whatif(list(_holdings_of(u["id"]).values()), u["invest_type"], code, amount)
+
+
+@router.get("/api/demo/whatif")
+def demo_whatif(code: str, amount: float = 1_000_000):
+    """예시 포트폴리오에 더해 보는 담기 전 점검 (로그인 없이)."""
+    return {**_whatif(list(demo_holdings().values()), None, code, amount), "demo": True}
+
+
+def _whatif(hs, invest_type, code, amount):
     if not (10_000 <= amount <= 10_000_000_000):
         raise HTTPException(400, "금액은 1만 원 ~ 100억 원 사이로 넣어 주세요")
     lst = live_listing()
     names = dict(zip(lst["code"], lst["name"]))
     if code not in names:
         raise HTTPException(404, "종목을 찾지 못했어요")
-    hs = list(_holdings_of(u["id"]).values())
     prices, _ = _prices_of({h["code"] for h in hs} | {code}, {h["code"]: h["avg_price"] for h in hs})
     if not prices.get(code):
         raise HTTPException(503, "지금 시세를 받지 못했어요")
@@ -170,8 +216,8 @@ def my_whatif(code: str, amount: float = 1_000_000, ks_session: str | None = Coo
     after[code] = after.get(code, 0) + amount
     out = {"code": code, "name": names[code], "amount": amount, "price": prices[code],
            "qty": amount / prices[code], "sector": _sector_of(code),
-           "after": _brief(_assess(after, prices, names, u["invest_type"])), "before": None}
+           "after": _brief(_assess(after, prices, names, invest_type)), "before": None}
     if before:
-        out["before"] = _brief(_assess(before, prices, names, u["invest_type"]))
+        out["before"] = _brief(_assess(before, prices, names, invest_type))
         out["share_after"] = r(after[code] / sum(after.values()) * 100, 1)
     return out

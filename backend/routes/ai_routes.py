@@ -1,6 +1,7 @@
 """AI API: 시장 브리핑, 보유 종목 코멘트, 뉴스 감성. 숫자는 계산식이, AI는 근거를 붙여 쉬운 말로 풀기만 한다."""
 import json
 import threading
+import time
 
 from fastapi import APIRouter
 from fastapi import Cookie, HTTPException
@@ -9,7 +10,7 @@ from .. import ai, news
 from ..state import _live, live_listing, r
 from .fx import fx_view
 from .market import _sectors_view, overview
-from .mine import my_risk
+from .mine import demo_risk, my_risk
 
 router = APIRouter()
 
@@ -92,6 +93,23 @@ def my_risk_ai(ks_session: str | None = Cookie(None)):
     d = my_risk(ks_session)
     if not d.get("holdings"):
         raise HTTPException(400, "보유 종목을 먼저 등록해 주세요")
+    key = json.dumps([(h["code"], h["qty"]) for h in d["holdings"]]) + str(d.get("invest_type"))
+    return _pf_comment(d, key)
+
+
+@router.get("/api/demo/risk/ai")
+def demo_risk_ai():
+    """예시 포트폴리오 AI 코멘트 (로그인 없이). 하루 한 번만 새로 만들어 무료 한도를 아낀다."""
+    if not ai.enabled():
+        raise HTTPException(503, "AI 키가 설정되지 않았어요")
+    d = demo_risk()
+    if not d.get("holdings"):
+        raise HTTPException(503, "지금 시세를 받지 못했어요")
+    return _pf_comment(d, "demo:" + time.strftime("%Y-%m-%d"), ttl=6 * 3600)
+
+
+def pf_facts(d):
+    """내 주식 화면 숫자 → AI에게 줄 근거 목록 (id·이름·값). AI 문장은 이 id를 근거로 달아야 남는다."""
     f = [{"id": "market", "label": "지금 시장 분위기", "value": f"{d['market']['score']}점 ({d['market']['band']})"}]
     for i, h in enumerate(d["holdings"][:8]):
         f.append({"id": f"h{i + 1}", "label": f"보유 {h['name']} ({h['sector']})",
@@ -104,6 +122,15 @@ def my_risk_ai(ks_session: str | None = Cookie(None)):
         f.append({"id": "risk", "label": "최근 1~3년 위험 숫자",
                   "value": f"연 변동성 {m['vol'] * 100:.0f}%, 베타 {m['beta'] or 0:.2f}, 1년 최대 하락 {m['mdd_1y'] * 100:.0f}%, "
                            f"유효 종목 수 {m['effective_n']:.1f}개(실제 {pf['count']}종목), 분산으로 줄어든 위험 {m['diversification'] * 100:.0f}%"})
+        tr = m.get("top_risk")
+        if tr:
+            f.append({"id": "riskshare", "label": "위험 기여도 (전체 오르내림 중 차지하는 몫, 최근 1~3년)",
+                      "value": f"{tr['name']} 비중 {tr['weight'] * 100:.0f}% → 위험 몫 {tr['risk_share'] * 100:.0f}%; "
+                               + ", ".join(f"{s['name']} {s['weight'] * 100:.0f}%→{s['risk_share'] * 100:.0f}%"
+                                           for s in sorted(pf["stocks"], key=lambda s: -s["risk_share"])[:5])})
+        if m.get("effective_bets") is not None:
+            f.append({"id": "bets", "label": "실질 분산 종목 수 (함께 움직이는 종목을 하나로 친 수)",
+                      "value": f"{m['effective_bets']:.1f}개 (실제 {pf['count']}종목)"})
         if pf.get("groups"):
             f.append({"id": "groups", "label": "함께 움직인 묶음 (상관계수 0.7 이상)",
                       "value": " / ".join(f"{'·'.join(g['names'])} {g['share'] * 100:.0f}%" for g in pf["groups"])})
@@ -122,9 +149,12 @@ def my_risk_ai(ks_session: str | None = Cookie(None)):
                   "value": ", ".join(f"{e['name']} 내 주식 {e['mine'] * 100:+.0f}%·코스피 {e['kospi'] * 100:+.0f}%" for e in st)})
     if d.get("invest_type"):
         f.append({"id": "type", "label": "내 투자 성향", "value": d["invest_type"]})
-    key = json.dumps([(h["code"], h["qty"]) for h in d["holdings"]]) + str(d.get("invest_type"))
+    return f
+
+
+def _pf_comment(d, key, ttl=600):
     try:
-        return ai.portfolio_comment(f, key)
+        return ai.portfolio_comment(pf_facts(d), key, ttl=ttl)
     except Exception as e:
         raise HTTPException(503, f"AI 코멘트를 만들지 못했어요 ({e})")
 

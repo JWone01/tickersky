@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, SourceBadge, useAuth } from './auth.jsx'
-import { num, pct, tone } from './lib.js'
+import { num, pct, tone, useApi } from './lib.js'
 import { StressTest, ValueCheck } from './diagnose.jsx'
 import { AiComment, PortfolioView, RiskSummary, totals, useRisk } from './risk.jsx'
 
@@ -11,17 +11,25 @@ const COLORS = ['#3b5bdb', '#f59e0b', '#4fae7a', '#ed836a', '#8b5cf6', '#0ea5e9'
 /** 내 주식: 증권 앱의 잔고 화면처럼 평가금액·손익, 보유 표(추가·수정·삭제), 비중, AI 코멘트, 위험 분석 */
 export function MyStocksPage({ onStock }) {
   const a = useAuth()
-  const { data: d, holdKey, loading } = useRisk(30000) // 30초마다 시세를 새로 받는다
+  const [demo, setDemo] = useState(false) // 로그인 없이 예시 포트폴리오로 체험
+  const mineRes = useRisk(30000) // 30초마다 시세를 새로 받는다
+  const demoRes = useApi(!a.user && demo ? '/api/demo/risk' : null)
+  const { data: d, holdKey, loading } = a.user ? mineRes : { ...demoRes, holdKey: 'demo' }
+  const isDemo = !a.user
   const [sort, setSort] = useState('value')
   const [edit, setEdit] = useState(null) // 수정할 보유 행 또는 'new'
   const [by, setBy] = useState('stock')
 
-  if (!a.user) {
+  if (!a.user && !demo) {
     return (
       <section className="card my-empty">
         <h2>내 주식</h2>
-        <p>로그인하면 보유 종목의 평가금액·손익, 업종 쏠림, AI 코멘트와 위험 분석을 한 화면에서 볼 수 있어요.</p>
-        <button className="btn primary" onClick={() => a.open('login')}>로그인 / 회원가입</button>
+        <p>보유 종목을 넣으면 <b>내 위험이 어느 종목에서 오는지</b>, <b>사실상 몇 종목에 나눠 투자한 효과인지</b>, <b>코로나 폭락 같은 과거 하락장을 지금 비중으로 다시 겪으면 얼마나 빠지는지</b>, PER·PBR로 본 내 주식의 가격 수준을 계산하고 AI가 쉬운 말로 풀어 드려요.</p>
+        <div className="btn-row">
+          <button className="btn primary" onClick={() => setDemo(true)}>예시 포트폴리오로 바로 보기</button>
+          <button className="btn" onClick={() => a.open('login')}>로그인 / 회원가입</button>
+        </div>
+        <p className="note">예시는 삼성전자·SK하이닉스 등 6종목 3,000만원의 가상 보유예요. 추천 종목이 아니에요.</p>
       </section>
     )
   }
@@ -30,10 +38,16 @@ export function MyStocksPage({ onStock }) {
 
   return (
     <div className="my-page">
+      {isDemo && (
+        <div className="demo-banner">
+          <span><b>예시 포트폴리오</b>를 보고 있어요 · 가상 보유(6종목, 약 3,000만원)이고 추천 종목이 아니에요.</span>
+          <button className="btn primary sm" onClick={() => a.open('login')}>내 주식으로 해 보기</button>
+        </div>
+      )}
       <section className="card my-sum">
         <div className="my-sum-head">
-          <h2>내 주식 <small className="muted">{rows.length}종목 · 30초마다 시세 갱신</small></h2>
-          <button className="btn primary" onClick={() => setEdit('new')}>+ 종목 추가</button>
+          <h2>{isDemo ? '예시 포트폴리오' : '내 주식'} <small className="muted">{rows.length}종목{isDemo ? '' : ' · 30초마다 시세 갱신'}</small></h2>
+          {!isDemo && <button className="btn primary" onClick={() => setEdit('new')}>+ 종목 추가</button>}
         </div>
         {!d && loading && <div className="state">불러오는 중…</div>}
         {d && !rows.length && (
@@ -54,7 +68,7 @@ export function MyStocksPage({ onStock }) {
           <h2>보유 종목
             <span className="seg">{SORTS.map(([v, l]) => <button key={v} className={sort === v ? 'on' : ''} onClick={() => setSort(v)}>{l}</button>)}</span>
           </h2>
-          <HoldingTable rows={rows} sort={sort} onStock={onStock} onEdit={setEdit} />
+          <HoldingTable rows={rows} sort={sort} onStock={onStock} onEdit={isDemo ? null : setEdit} />
           <p className="note">평균 단가는 직접 입력하거나 증권사 연결로 불러온 값이에요. 수익률은 지금 가격 ÷ 평균 단가 − 1, 오늘 손익은 오늘 등락률로 계산했어요(세금·수수료 제외).</p>
         </section>
       )}
@@ -68,7 +82,7 @@ export function MyStocksPage({ onStock }) {
             <Allocation items={by === 'stock' ? rows.map((x) => ({ name: x.name, share: x.share })) : d.sectors.map((x) => ({ name: x.sector, share: x.share }))} />
           </section>
           <section className="card ai-card">
-            <AiComment holdKey={holdKey} />
+            <AiComment holdKey={holdKey} url={isDemo ? '/api/demo/risk/ai' : undefined} />
           </section>
         </div>
       )}
@@ -76,7 +90,7 @@ export function MyStocksPage({ onStock }) {
       {d && rows.length > 0 && (
         <section className="card my-risk">
           <h2>위험 분석 <small className="muted">업종 쏠림 · 현대 포트폴리오 이론 · 지난 1년 과거 재현</small></h2>
-          <RiskSummary d={d} />
+          <RiskSummary d={d} demo={isDemo} />
           {d.portfolio?.ok && <PortfolioView p={d.portfolio} />}
           <p className="note">투자 권유가 아니에요. 지금 상태와 지난 기록을 알려 드리는 참고 정보예요.</p>
         </section>
@@ -123,7 +137,7 @@ function HoldingTable({ rows, sort, onStock, onEdit }) {
                 <td data-label="평가손익" className={tone(profit)}>{won(profit)}</td>
                 <td data-label="수익률" className={tone(h.ret_pct)}><b>{pct(h.ret_pct)}</b></td>
                 <td data-label="비중">{h.share}%</td>
-                <td className="my-act"><button className="btn link sm" onClick={() => onEdit(h)}>수정</button></td>
+                <td className="my-act">{onEdit && <button className="btn link sm" onClick={() => onEdit(h)}>수정</button>}</td>
               </tr>
             )
           })}

@@ -2,9 +2,16 @@
 
 [![CI](https://github.com/JWone01/tickersky/actions/workflows/ci.yml/badge.svg)](https://github.com/JWone01/tickersky/actions/workflows/ci.yml)
 
-**한국 증시의 분위기를 0~100점 "날씨"로 요약하고, 내 주식이 어디에 얼마나 몰려 있는지 — 업종·변동성·PER·PBR·과거 하락장까지 — 숫자로 보여 주는 개인 투자자용 웹 서비스.** 보유자끼리만 쓰는 종목 채팅과 게시판이 함께 있습니다.
+**"이 주식 오를까?"는 맞히지 않습니다. 대신 "내 주식이 얼마나 위험하게 담겨 있나"를 공개된 계산식으로 재고, AI가 쉬운 말로 풀어 주는 개인 투자자용 웹 서비스입니다.**
 
-> *A Korean retail-investor dashboard: a rule-based market "weather" score (0–100) validated on 12 years of KRX data, a portfolio risk check (sector concentration, Markowitz frontier, PER/PBR vs. each stock's own 10-year range, crash replays), a pre-trade "what-if" simulator, and an LLM layer that only explains numbers — every sentence cites its source fact, and advice-like sentences are filtered in two stages. Built solo with Claude Code.*
+- **6종목을 샀는데 사실상 1.6종목?** — 함께 오르내리는 종목을 하나로 친 *실질 분산 종목 수*와, 종목마다 내 위험의 몇 %를 차지하는지(*위험 기여도*: 비중 26%인 종목이 위험의 37%)
+- **코로나 폭락을 지금 비중으로 다시 겪는다면 −32%** — 과거 하락장 5번을 내 주식으로 재현
+- **사기 전에 내 계좌 전체가 어떻게 바뀌나** — 500만 원을 더하면 분산·변동성·PER·하락장 손실이 전후로 얼마나 바뀌는지
+- **시장 날씨 0~100점**과 보유자끼리만 쓰는 종목 채팅·게시판
+
+가입 없이 **내 주식 → "예시 포트폴리오로 바로 보기"** 로 진단 전체와 AI 코멘트를 볼 수 있습니다.
+
+> *A Korean retail-investor dashboard: a rule-based market "weather" score (0–100) validated on 12 years of KRX data, a portfolio risk check (risk contribution per stock, effective number of independent bets, sector concentration, Markowitz frontier, PER/PBR vs. each stock's own 10-year range, crash replays), a pre-trade "what-if" simulator, and an LLM layer that only explains numbers — every sentence cites its source fact, and advice-like sentences are filtered in two stages. Built solo with Claude Code.*
 
 **▶ 바로 써 보기: https://tickersky.onrender.com** (무료 서버라 처음 열 때 느릴 수 있어요 → [한계 7](#한계와-다음-할-일))  
 **▶ 시연 영상: https://youtu.be/CFkMsv7Behs** · 실행: [아래](#실행-방법) · 계산 규칙 전체: [docs/계산규칙.md](docs/계산규칙.md)
@@ -20,13 +27,14 @@
 | | 기능 | 증권 앱과 다른 점 |
 |---|---|---|
 | 1 | **시장 날씨 0~100점** | 지표 5개(오르는 종목 수·추세·변동성·중소형주·거래)의 1년 백분위 평균. 계산식 공개, 2014~2026 전 종목으로 검증(아래) |
-| 2 | **담기 전 점검** | 종목 화면에서 "500만 원을 더하면?"을 누르면 내 주식의 업종 쏠림·변동성·베타·최대 하락·PER·PBR·과거 하락장 손실이 **전후로 어떻게 바뀌는지** 미리 계산합니다. 종목 하나가 아니라 내 계좌 전체에 미칠 영향을 사기 전에 봅니다 |
-| 3 | **가치 진단** | 보유 종목을 합친 내 주식 전체의 PER·PBR·ROE·배당을 코스피와 비교하고, 종목마다 **"지금 PBR이 자기 지난 10년 중 어디쯤인지"**(업종마다 정상 PBR이 달라서), 적자 종목 비중을 보여 줍니다 |
-| 4 | **위기 재현 시험** | 지금 비중 그대로 코로나 폭락·2022년 하락장 등 5번의 하락장을 겪었다면 얼마나 빠졌을지(상장폐지 종목 포함 실제 등락률) |
-| 5 | **포트폴리오 이론** | 마코위츠 효율적 투자선 위 내 위치, 베타, 최대 낙폭, VaR, 유효 종목 수, 업종이 달라도 함께 움직인 묶음. **최적 비중은 계산해도 화면에 내지 않습니다**(권유가 되므로) |
-| 6 | **투자매력도 + 과거 검증** | PER·PBR·ROE·이익 증가·배당 + 차트 + 수급을 상대 순위로. 같은 규칙을 141개월 동안 매달 말 다시 계산해 **기준을 먼저 정하고** 검증했습니다(아래) |
-| 7 | **설명만 하는 AI** | AI는 숫자를 쉬운 말로 풀기만 하고, 문장마다 근거 숫자 칩이 붙습니다. 권유 문장은 단어 규칙 + AI 준법 검토 2단계로 버립니다 |
-| 8 | **보유자 인증 익명 채팅** | 그 종목을 가진 사람만 쓰는 종목방. 종목방마다 익명 이름이 달라 한 사람의 보유 종목을 이어 붙이기 어렵게 했습니다. 리딩방·연락처 차단, 3명 신고 자동 가림, '이 사람 글 안 보기' |
+| 2 | **내 위험은 어디서 오나** | 종목마다 비중(돈)과 **위험 기여도**(내 주식 오르내림 중 차지하는 몫)를 나란히 보여 주고, 함께 움직이는 종목을 하나로 친 **실질 분산 종목 수**("6종목이지만 사실상 1.6개")를 계산합니다. 증권 앱은 비중만 보여 줍니다. 로그인 없이 예시 포트폴리오로 바로 볼 수 있습니다 |
+| 3 | **담기 전 점검** | 종목 화면에서 "500만 원을 더하면?"을 누르면 내 주식의 업종 쏠림·변동성·베타·최대 하락·PER·PBR·과거 하락장 손실이 **전후로 어떻게 바뀌는지** 미리 계산합니다. 종목 하나가 아니라 내 계좌 전체에 미칠 영향을 사기 전에 봅니다 |
+| 4 | **가치 진단** | 보유 종목을 합친 내 주식 전체의 PER·PBR·ROE·배당을 코스피와 비교하고, 종목마다 **"지금 PBR이 자기 지난 10년 중 어디쯤인지"**(업종마다 정상 PBR이 달라서), 적자 종목 비중을 보여 줍니다 |
+| 5 | **위기 재현 시험** | 지금 비중 그대로 코로나 폭락·2022년 하락장 등 5번의 하락장을 겪었다면 얼마나 빠졌을지(상장폐지 종목 포함 실제 등락률) |
+| 6 | **포트폴리오 이론** | 마코위츠 효율적 투자선 위 내 위치, 베타, 최대 낙폭, VaR, 유효 종목 수, 업종이 달라도 함께 움직인 묶음. **최적 비중은 계산해도 화면에 내지 않습니다**(권유가 되므로) |
+| 7 | **투자매력도 + 과거 검증** | PER·PBR·ROE·이익 증가·배당 + 차트 + 수급을 상대 순위로. 같은 규칙을 141개월 동안 매달 말 다시 계산해 **기준을 먼저 정하고** 검증했습니다(아래) |
+| 8 | **설명만 하는 AI** | AI는 시장 숫자와 내 주식 숫자(위험 기여도·분산·PER·하락장 재현)를 쉬운 말로 풀기만 하고, 문장마다 근거 숫자 칩이 붙습니다. 권유 문장은 단어 규칙 + AI 준법 검토 2단계로 버립니다 |
+| 9 | **보유자 인증 익명 채팅** | 그 종목을 가진 사람만 쓰는 종목방. 종목방마다 익명 이름이 달라 한 사람의 보유 종목을 이어 붙이기 어렵게 했습니다. 리딩방·연락처 차단, 3명 신고 자동 가림, '이 사람 글 안 보기' |
 
 | 담기 전 점검 | 위기 재현 시험 |
 |---|---|

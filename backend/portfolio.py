@@ -155,6 +155,22 @@ def corr_groups(corr, weights):
     return sorted(out, key=lambda g: -g["share"])
 
 
+def risk_split(w, cov):
+    """위험 기여도와 실질 분산 종목 수.
+
+    - 위험 기여도: 종목마다 전체 위험(분산) 중 몇 %를 차지하는지. w_i·(Σw)_i ÷ σ_p² (합 = 1).
+      비중보다 위험 기여가 훨씬 크면 그 종목이 '위험을 끌고 가는' 종목이다. 비중을 바꾸라는 뜻은 아니다.
+    - 실질 분산 종목 수: (종목 위험의 가중합 ÷ 내 위험)². 서로 따로 움직이는 종목으로 치면 몇 개를 가진 효과인지.
+      모두 똑같이 움직이면 1, 비중이 같고 서로 무관하며 위험이 같으면 종목 수와 같다.
+    """
+    w = np.asarray(w, float)
+    var = float(w @ cov @ w)
+    if var <= 0:
+        return np.zeros_like(w), None
+    sig = np.sqrt(np.diag(cov))
+    return w * (cov @ w) / var, float((w @ sig) ** 2 / var)
+
+
 # ---------------------------------------------------------------- 내 포트폴리오
 
 def analyze(values, names):
@@ -208,17 +224,22 @@ def analyze(values, names):
     s_p = float(np.sqrt(w @ cov @ w))
     r_p = float(mu @ w)
     hhi = float((w ** 2).sum())
+    rc, bets = risk_split(w, cov)
+    top_i = int(np.argmax(rc))
     out.update({
         "ok": True, "count": len(enough), "risk_free": rf,
         "me": {"risk": s_p, "ret": r_p, "sharpe": (r_p - rf) / s_p if s_p > 0 else None},
         "metrics": {
             "vol": s_p, "beta": beta, "mdd_1y": mdd, "var95_1d": var95,
             "var95_1d_won": var95 * total if var95 is not None else None,
-            "hhi": hhi, "effective_n": 1 / hhi,
+            "hhi": hhi, "effective_n": 1 / hhi, "effective_bets": bets,
+            "top_risk": {"code": enough[top_i], "name": names.get(enough[top_i], enough[top_i]),
+                         "weight": float(w[top_i]), "risk_share": float(rc[top_i])},
             "diversification": 1 - s_p / float(w @ sig) if w @ sig > 0 else 0.0,
         },
         "replay": replay,
-        "stocks": [{"code": c, "name": names.get(c, c), "weight": float(wd[c]), "risk": float(sig[i]), "ret": float(mu[i])}
+        "stocks": [{"code": c, "name": names.get(c, c), "weight": float(wd[c]), "risk": float(sig[i]), "ret": float(mu[i]),
+                    "risk_share": float(rc[i])}
                    for i, c in enumerate(enough)],
     })
     corr = sub[sub.index >= one_year].corr(min_periods=60).fillna(0)

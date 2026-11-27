@@ -1102,3 +1102,21 @@ a.strip-item:hover b { text-decoration: underline; }
 .legal h3 { font-size: 15px; margin: 16px 0 6px; }
 .legal ul { padding-left: 18px; margin: 0; }
 .legal-tbl td, .legal-tbl th { white-space: normal; text-align: left !important; }
+
+/* 위험 기여도: 비중 vs 위험 몫 */
+.risk-share { margin: 6px 0 14px; }
+.risk-share h4 { margin: 4px 0 2px; font-size: 14px; }
+.risk-share h4 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.rs-list { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 6px; max-width: 820px; }
+.rs-list li { display: grid; grid-template-columns: minmax(70px, 120px) minmax(0, 1fr) 92px; gap: 10px; align-items: center; font-size: 13px; }
+.rs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-bars { display: grid; gap: 2px; }
+.rs-bars i { display: block; height: 7px; border-radius: 4px; min-width: 2px; }
+.rs-w { background: var(--line-2, #c9ced8); }
+.rs-r { background: var(--fear-2); }
+.rs-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.rs-num b { color: var(--text); }
+.rs-key { display: inline-block; width: 12px; height: 7px; border-radius: 4px; vertical-align: middle; margin: 0 2px 0 6px; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.demo-banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: var(--accent-soft, rgb(59 91 219 / 0.08)); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }

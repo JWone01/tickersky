@@ -56,3 +56,17 @@ def test_corr_groups_chain():
     corr = pd.DataFrame([[1, 0.9, 0.3], [0.9, 1, 0.75], [0.3, 0.75, 1]], index=list("abc"), columns=list("abc"))
     g = P.corr_groups(corr, {"a": 0.2, "b": 0.3, "c": 0.5})
     assert set(g[0]["codes"]) == {"a", "b", "c"}
+
+
+def test_risk_split_sums_to_one_and_counts_bets():
+    import numpy as np
+    from backend.portfolio import risk_split
+    # 서로 무관, 위험 같음, 비중 같음 → 기여도 같고 실질 종목 수 = 3
+    rc, bets = risk_split([1 / 3] * 3, np.eye(3) * 0.04)
+    assert np.allclose(rc, 1 / 3) and abs(bets - 3) < 1e-9
+    # 완전히 같이 움직이면 실질 종목 수 = 1
+    c = np.full((2, 2), 0.04)
+    assert abs(risk_split([0.5, 0.5], c)[1] - 1) < 1e-9
+    # 비중 50%라도 위험이 큰 종목이 위험 대부분을 차지
+    rc, _ = risk_split([0.5, 0.5], np.diag([0.16, 0.01]))
+    assert abs(rc.sum() - 1) < 1e-9 and rc[0] > 0.9

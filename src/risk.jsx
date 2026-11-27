@@ -20,7 +20,7 @@ export function useRisk(every = 0) {
 }
 
 /** 위험 요약: 시장 분위기 · 내 주식 쏠림 · 투자 성향 + 업종 막대 + 한 줄 설명 */
-export function RiskSummary({ d }) {
+export function RiskSummary({ d, demo = false }) {
   const a = useAuth()
   const [err, setErr] = useState(null)
   const top = d.sectors[0]
@@ -46,10 +46,12 @@ export function RiskSummary({ d }) {
               : <span className="muted">보유 종목이 없어요</span>}
           </dd>
         </div>
-        <div>
-          <dt>내 투자 성향</dt>
-          <dd><InvestTypePicker value={d.invest_type} onChange={pick} /></dd>
-        </div>
+        {!demo && (
+          <div>
+            <dt>내 투자 성향</dt>
+            <dd><InvestTypePicker value={d.invest_type} onChange={pick} /></dd>
+          </div>
+        )}
       </dl>
       {d.level && (
         <>
@@ -63,7 +65,7 @@ export function RiskSummary({ d }) {
         </>
       )}
       {d.warnings.map((w) => <p key={w} className="risk-warn">⚠ {w}</p>)}
-      {!d.invest_type && <p className="note">투자 성향을 고르면 내 성향에 비해 위험한지도 알려 드려요.</p>}
+      {!d.invest_type && !demo && <p className="note">투자 성향을 고르면 내 성향에 비해 위험한지도 알려 드려요.</p>}
       {err && <p className="form-err">{err}</p>}
     </div>
   )
@@ -116,7 +118,8 @@ export function PortfolioView({ p }) {
     ['시장 따라 움직이는 정도', m.beta == null ? '–' : `${m.beta.toFixed(2)}배`, '베타. 코스피가 1% 움직일 때 내 주식이 움직인 정도'],
     ['최근 1년 최대 하락', pc(m.mdd_1y, 0), '최대 낙폭. 고점에서 가장 크게 빠졌던 폭'],
     ['하루 손실 가능 금액', m.var95_1d_won == null ? '–' : `${num(Math.round(m.var95_1d_won / 1e4))}만원`, `VaR 95%. 100일 중 95일은 하루 손실이 이보다 작았음 (${pc(m.var95_1d)})`],
-    ['실제 분산 효과', `${m.effective_n.toFixed(1)}종목`, `유효 종목 수(허핀달 지수). ${p.count}종목을 가졌지만 비중을 따지면 이만큼 나눈 효과`],
+    ['비중으로 본 분산', `${m.effective_n.toFixed(1)}종목`, `유효 종목 수(허핀달 지수). ${p.count}종목을 가졌지만 비중을 따지면 이만큼 나눈 효과`],
+    ['따로 움직이는 종목 수', m.effective_bets == null ? '–' : `${m.effective_bets.toFixed(1)}개`, `실질 분산 종목 수. 함께 오르내리는 종목은 하나로 쳐서, 서로 따로 움직이는 종목 몇 개를 가진 효과인지`],
     ['분산으로 줄어든 위험', pc(m.diversification, 0), '종목별 위험을 단순히 더한 것보다 줄어든 비율'],
   ]
   return (
@@ -125,6 +128,7 @@ export function PortfolioView({ p }) {
       <dl className="pf-grid">
         {items.map(([k, v, t]) => <div key={k} title={t}><dt>{k}</dt><dd>{v}</dd><small>{t}</small></div>)}
       </dl>
+      <RiskShare p={p} />
       {p.frontier && <FrontierChart p={p} />}
       {p.replay && <ReplayChart r={p.replay} m={p.metrics} />}
       {p.frontier && (
@@ -139,6 +143,36 @@ export function PortfolioView({ p }) {
       )}
       {p.excluded?.length > 0 && <p className="note">계산에서 뺀 종목: {p.excluded.map((x) => `${x.name}(${x.why})`).join(', ')}</p>}
       <p className="note">지난 {p.window_years}년 일별 등락률로 계산했고 앞으로도 같다는 보장은 없어요. 비중을 바꾸라는 뜻이 아니라, 지금 조합의 위치를 보여 드리는 참고 정보예요.</p>
+    </div>
+  )
+}
+
+/** 위험 기여도: 종목마다 비중(돈)과 위험(오르내림) 중 차지하는 몫을 나란히. 비중을 바꾸라는 뜻이 아니다 */
+function RiskShare({ p }) {
+  const top = p.metrics.top_risk
+  const rows = [...p.stocks].sort((x, y) => y.risk_share - x.risk_share).slice(0, 8)
+  if (!top || rows.length < 2) return null
+  const max = Math.max(...rows.map((x) => Math.max(x.weight, x.risk_share)))
+  return (
+    <div className="risk-share">
+      <h4>내 위험은 어디서 오나 <small className="muted">위험 기여도 · 비중(돈) vs 위험(오르내림)에서 차지하는 몫</small></h4>
+      <p className="risk-msg">
+        <b>{top.name}</b>은(는) 돈으로는 <b>{(top.weight * 100).toFixed(0)}%</b>지만, 내 주식이 오르내리는 폭의 <b>{(top.risk_share * 100).toFixed(0)}%</b>를 차지해요.
+        {p.metrics.effective_bets != null && <> {p.count}종목을 가졌지만 함께 움직이는 종목을 하나로 치면 <b>{p.metrics.effective_bets.toFixed(1)}개</b>를 가진 효과예요.</>}
+      </p>
+      <ul className="rs-list">
+        {rows.map((x) => (
+          <li key={x.code}>
+            <span className="rs-name">{x.name}</span>
+            <span className="rs-bars">
+              <i className="rs-w" style={{ width: `${(x.weight / max) * 100}%` }} title={`비중 ${(x.weight * 100).toFixed(1)}%`} />
+              <i className="rs-r" style={{ width: `${(Math.max(x.risk_share, 0) / max) * 100}%` }} title={`위험 몫 ${(x.risk_share * 100).toFixed(1)}%`} />
+            </span>
+            <span className="rs-num">{(x.weight * 100).toFixed(0)}% → <b>{(x.risk_share * 100).toFixed(0)}%</b></span>
+          </li>
+        ))}
+      </ul>
+      <p className="note"><i className="rs-key rs-w" /> 비중 <i className="rs-key rs-r" /> 위험에서 차지하는 몫. 위험 몫은 종목의 오르내림 크기와 다른 종목과 함께 움직이는 정도로 정해져요(최근 {p.window_years}년). 음수면 다른 종목과 반대로 움직여 위험을 줄여 준 종목이에요.</p>
     </div>
   )
 }
@@ -207,10 +241,10 @@ function FrontierChart({ p }) {
 const AI_LABEL = { gemini: 'Google Gemini', openrouter: 'OpenRouter 무료 모델', anthropic: 'Claude' }
 
 /** 내 보유 종목 AI 코멘트 (누를 때만 불러온다: 무료 한도 아끼기) */
-export function AiComment({ holdKey }) {
+export function AiComment({ holdKey, url = '/api/me/risk/ai' }) {
   const status = useApi('/api/ai/status').data
   const [asked, setAsked] = useState(null) // 누른 시점의 보유 구성
-  const res = useApi(asked ? `/api/me/risk/ai?k=${encodeURIComponent(asked)}` : null)
+  const res = useApi(asked ? `${url}?k=${encodeURIComponent(asked)}` : null)
   const [open, setOpen] = useState(null)
   if (!status?.enabled) return null
   const d = asked && asked.startsWith(holdKey) ? res.data : null
