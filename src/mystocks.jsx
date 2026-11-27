@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, SourceBadge, useAuth } from './auth.jsx'
 import { num, pct, tone } from './lib.js'
+import { StressTest, ValueCheck } from './diagnose.jsx'
 import { AiComment, PortfolioView, RiskSummary, totals, useRisk } from './risk.jsx'
 
 const won = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.round(Math.abs(v)))}원`
@@ -78,6 +79,14 @@ export function MyStocksPage({ onStock }) {
           <RiskSummary d={d} />
           {d.portfolio?.ok && <PortfolioView p={d.portfolio} />}
           <p className="note">투자 권유가 아니에요. 지금 상태와 지난 기록을 알려 드리는 참고 정보예요.</p>
+        </section>
+      )}
+
+      {d && rows.length > 0 && (d.value?.ok || d.stress?.some((e) => e.ok)) && (
+        <section className="card my-dx">
+          <h2>가치·위기 진단 <small className="muted">PER·PBR로 본 내 주식 · 과거 하락장 재현</small></h2>
+          <ValueCheck v={d.value} />
+          <StressTest s={d.stress} total={t?.value} />
         </section>
       )}
 

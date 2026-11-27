@@ -7,6 +7,7 @@ import { AlertButton, StarButton, WatchAlerts, WatchCard } from './watch.jsx'
 import { HeatmapCard, HotRoomsCard, useWide } from './home.jsx'
 import { FxPage } from './fxpage.jsx'
 import { MyStocksPage } from './mystocks.jsx'
+import { WhatIf } from './diagnose.jsx'
 import { RiskCard } from './risk.jsx'
 import { FxCard } from './fx.jsx'
 import { WEATHER, WeatherIcon } from './weather.jsx'
@@ -1354,12 +1355,13 @@ function StockDetail({ code, live, onBack, onName, onSide, side }) {
             </dl>
 
             <nav className="subtabs">
-              {[['chart', '차트'], ['attract', '투자매력도'], ['info', '종목정보']].map(([v, l]) => (
+              {[['chart', '차트'], ['attract', '투자매력도'], ['info', '종목정보'], ['whatif', '담기 전 점검']].map(([v, l]) => (
                 <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>
               ))}
             </nav>
 
             {tab === 'chart' && <StockChart code={code} d={d} live={live} />}
+            {tab === 'whatif' && <WhatIf code={code} name={d.name} />}
             {tab === 'attract' && <AttractPanel a={d.attract} reasons={d.signal?.reasons} code={code} />}
             {tab === 'info' && (
               <dl className="facts info">

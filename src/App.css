@@ -1026,3 +1026,43 @@ a.strip-item:hover b { text-decoration: underline; }
   .my-sum-nums > div { padding: 10px 12px; }
 }
 .fx-page .sd-stats dd { white-space: normal; overflow: visible; }
+
+/* 가치·위기 진단, 담기 전 점검 */
+.my-dx .dx + .dx { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.dx h3 { margin: 0 0 10px; font-size: 15px; }
+.dx h3 small { font-weight: 400; font-size: 12px; margin-left: 6px; }
+.dx-table td, .whatif-table td { font-variant-numeric: tabular-nums; }
+.tag-loss { margin-left: 6px; font-size: 11px; padding: 1px 5px; border-radius: 6px; background: color-mix(in srgb, var(--fear-2) 15%, transparent); color: var(--fear-2); }
+.pos { display: inline-flex; align-items: center; gap: 8px; min-width: 150px; }
+.pos-bar { position: relative; width: 80px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--greed-1), var(--line) 50%, var(--fear-1)); }
+.pos-bar i { position: absolute; top: -3px; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: var(--text); }
+.pos small { font-size: 12px; white-space: nowrap; }
+.pos small.hot { color: var(--fear-2); }
+.pos small.cool { color: var(--greed-2, var(--greed-1)); }
+.stress { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.stress li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.stress-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.stress-bars { display: grid; grid-template-columns: 48px 1fr 64px; gap: 4px 8px; align-items: center; font-size: 13px; }
+.stress-bars b { text-align: right; font-variant-numeric: tabular-nums; }
+.stress-bars .bar { display: block; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.stress-bars .bar em { display: block; height: 100%; background: var(--muted); border-radius: 4px; }
+.stress-bars .bar.mine em { background: var(--accent); }
+.stress li > small { font-size: 12px; line-height: 1.45; }
+.whatif { padding: 14px 2px; display: grid; gap: 10px; }
+.whatif-lead { margin: 0; }
+.whatif-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.whatif-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.won-input { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.won-input input { width: 110px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+.whatif-table td.chg { font-weight: 700; color: var(--accent); }
+.whatif-table th:not(:first-child), .whatif-table td:not(:first-child) { text-align: right; }
+@media (max-width: 760px) {
+  .stress { grid-template-columns: 1fr; }
+  .pos { min-width: 0; }
+  .whatif-form .seg { order: 3; }
+}
+@media (max-width: 760px) {
+  .whatif-table { font-size: 12.5px; table-layout: fixed; width: 100%; }
+  .whatif-table th, .whatif-table td { padding: 7px 4px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  .whatif-table th:first-child, .whatif-table td:first-child { width: 34%; }
+}

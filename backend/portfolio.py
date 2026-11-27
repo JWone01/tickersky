@@ -241,3 +241,157 @@ def analyze(values, names):
 
 if __name__ == "__main__":
     build_returns()
+
+
+# ---------------------------------------------------------------- 위기 재현 시험 (스트레스 테스트)
+# 지금 내 비중을 과거 큰 하락 구간의 시작(코스피 고점)에 그대로 들고 있었다면, 바닥까지 얼마나 빠졌을지 다시 계산한다.
+# 앞날 예측이 아니라 과거를 다시 계산한 것이다. 구간은 결과를 보기 전에 정했다(코스피 고점 → 저점, 2026-11-27).
+
+STRESS_EVENTS = [  # (이름, 고점을 찾기 시작하는 날, 저점)
+    ("코로나 폭락", "2020-01-01", "2020-03-19"),
+    ("2022년 하락장", "2022-01-01", "2022-09-30"),
+    ("2018년 10월 급락", "2018-09-01", "2018-10-29"),
+    ("2024년 8월 급락", "2024-07-01", "2024-08-05"),
+    ("2025년 4월 관세 충격", "2025-03-01", "2025-04-09"),
+]
+STRESS_NPZ = ROOT / "data" / "stress.npz"
+_stress_mem = {"key": None, "data": None}
+
+
+def stress_windows():
+    """사건마다 (이름, 코스피 고점일, 저점일, 코스피 하락률)."""
+    k = pd.read_sql("select date, kospi_close from market_daily", db, parse_dates=["date"]).set_index("date")["kospi_close"]
+    out = []
+    for name, a, b in STRESS_EVENTS:
+        x = k[a:b].dropna()
+        if x.empty:
+            continue
+        peak = x.idxmax()
+        out.append((name, peak, x.index[-1], float(x.iloc[-1] / x.max() - 1)))
+    return out
+
+
+def build_stress(log=print):
+    """하락 구간의 전 종목 일별 등락률만 작은 파일로 (원본을 구간마다 조금씩 읽음)."""
+    parts = []
+    for name, peak, trough, _ in stress_windows():
+        df = pd.read_sql(text("select date, code, rate from raw where date > :a and date <= :b and close > 0"), _raw_engine(),
+                         params={"a": peak.strftime("%Y-%m-%d"), "b": trough.strftime("%Y-%m-%d")})
+        parts.append(df)
+    df = pd.concat(parts)
+    wide = df.pivot(index="date", columns="code", values="rate").sort_index()
+    np.savez_compressed(STRESS_NPZ, dates=wide.index.values.astype(str), codes=wide.columns.values.astype(str),
+                        rate=wide.values.astype(np.float32))
+    log(f"위기 구간 수익률 {wide.shape[0]}일 × {wide.shape[1]}종목 → {STRESS_NPZ.name}")
+
+
+def _stress_rates():
+    with _lock:
+        if not STRESS_NPZ.exists():
+            build_stress()
+        key = os.path.getmtime(STRESS_NPZ)
+        if _stress_mem["key"] != key:
+            z = np.load(STRESS_NPZ)
+            _stress_mem["data"] = pd.DataFrame(z["rate"] / 100.0, index=pd.to_datetime(z["dates"]), columns=z["codes"])
+            _stress_mem["key"] = key
+        return _stress_mem["data"]
+
+
+def stress(values, names):
+    """values: {코드: 평가금액}. 사건마다 지금 비중으로 고점에서 샀다면 바닥까지의 수익률(비중 고정 없이 그대로 보유)."""
+    R = _stress_rates()
+    total = sum(values.values())
+    out = []
+    for name, peak, trough, kospi in stress_windows():
+        win = R[(R.index > peak) & (R.index <= trough)]
+        if win.empty:
+            continue
+        # 그 고점에 이미 상장돼 있던 종목만 (그 뒤 상장 종목은 빼고 비중을 다시 나눔)
+        have = [c for c in values if c in win.columns and win[c].notna().iloc[:3].any()]
+        cover = sum(values[c] for c in have) / total if total else 0
+        if not have or cover < 0.5:
+            out.append({"name": name, "start": peak.strftime("%Y-%m-%d"), "end": trough.strftime("%Y-%m-%d"),
+                        "kospi": kospi, "ok": False, "cover": float(cover)})
+            continue
+        grow = (1 + win[have].fillna(0)).cumprod()
+        w = np.array([values[c] for c in have]) / sum(values[c] for c in have)
+        path = grow.values @ w  # 그대로 들고 있었을 때 가치(시작 = 1)
+        each = grow.iloc[-1] - 1
+        worst = each.idxmin()
+        out.append({"name": name, "start": peak.strftime("%Y-%m-%d"), "end": trough.strftime("%Y-%m-%d"), "days": len(win),
+                    "ok": True, "cover": float(cover), "mine": float(path[-1] - 1), "low": float(path.min() - 1), "kospi": kospi,
+                    "loss_won": float((path[-1] - 1) * total * cover),
+                    "worst": {"code": worst, "name": names.get(worst, worst), "ret": float(each[worst])},
+                    "excluded": [names.get(c, c) for c in values if c not in have]})
+    return out
+
+
+# ---------------------------------------------------------------- 가치 진단 (PER·PBR·ROE·배당)
+# 보유 종목의 이익·재산 대비 주가를 합쳐 '내 주식 전체'의 값으로 보고 코스피와 비교한다.
+# 업종마다 정상 PBR이 달라(은행 0.4배, 바이오 5배) 시장 비교만으로는 비싸다·싸다를 말하기 어려워서,
+# 종목마다 '자기 지난 10년 PBR 중 지금 위치'도 함께 본다.
+
+SNAP_DB = ROOT / "data" / "attract_snap.db"  # 매달 말 전 종목 PBR (투자매력도 과거 검증 때 받은 자료)
+
+
+def pbr_position(codes, now):
+    """종목마다 지금 PBR이 자기 지난 10년(매달 말) 중 몇 % 위치인지. 자료가 없으면 빈 dict."""
+    if not SNAP_DB.exists() or not codes:
+        return {}
+    from sqlalchemy import create_engine
+    eng = create_engine(f"sqlite:///{SNAP_DB}")
+    q = text(f"select code, pbr from snap_fund where pbr > 0 and code in ({','.join(':c%d' % i for i in range(len(codes)))})")
+    try:
+        h = pd.read_sql(q, eng, params={f"c{i}": c for i, c in enumerate(codes)})
+    except Exception:
+        return {}
+    out = {}
+    for c, g in h.groupby("code"):
+        v = now.get(c)
+        if v and v > 0 and len(g) >= 36:  # 3년 이상 쌓인 종목만
+            out[c] = {"pct": float((g["pbr"] < v).mean() * 100), "low": float(g["pbr"].min()),
+                      "high": float(g["pbr"].max()), "median": float(g["pbr"].median()), "months": int(len(g))}
+    return out
+
+
+def valuation(values, prices, fund, names, market=None):
+    """values: {코드: 평가금액}, prices: {코드: 지금 가격}, fund: DataFrame(code, per, pbr, div, eps, bps).
+    내 주식 전체 PER = 1 ÷ Σ 비중 × (주당순이익 ÷ 지금 가격) — 적자 종목은 음수 이익으로 그대로 더한다."""
+    f = fund.set_index("code") if fund is not None else pd.DataFrame()
+    total = sum(values.values())
+    rows, ep, bp, dv, wsum = [], 0.0, 0.0, 0.0, 0.0
+    for c, v in values.items():
+        w = v / total
+        x = f.loc[c] if c in f.index else None
+        p = prices.get(c)
+        if x is None or not p:
+            rows.append({"code": c, "name": names.get(c, c), "weight": w, "ok": False})
+            continue
+        eps, bps = float(x["eps"] or 0), float(x["bps"] or 0)
+        ep += w * eps / p
+        bp += w * bps / p
+        dv += w * float(x["div"] or 0)
+        wsum += w
+        rows.append({"code": c, "name": names.get(c, c), "weight": w, "ok": True, "loss": eps <= 0,
+                     "per": p / eps if eps > 0 else None, "pbr": p / bps if bps > 0 else None,
+                     "roe": eps / bps * 100 if bps > 0 else None, "div": float(x["div"] or 0)})
+    pos = pbr_position([r["code"] for r in rows if r["ok"]], {r["code"]: r.get("pbr") for r in rows if r["ok"]})
+    for r in rows:
+        if r["code"] in pos:
+            r["pbr_pos"] = pos[r["code"]]
+    if wsum == 0:
+        return {"ok": False}
+    ep, bp, dv = ep / wsum, bp / wsum, dv / wsum  # 자료 있는 종목끼리 다시 나눔
+    ok = [r for r in rows if r["ok"]]
+    share = lambda cond: float(sum(r["weight"] for r in ok if cond(r)) / wsum)  # noqa: E731
+    return {
+        "ok": True, "cover": wsum,
+        "mine": {"per": 1 / ep if ep > 0 else None, "pbr": 1 / bp if bp > 0 else None,
+                 "roe": ep / bp * 100 if bp > 0 else None, "div": dv},
+        "market": market,
+        "loss_share": share(lambda r: r["loss"]),
+        "rich_share": share(lambda r: r.get("pbr_pos", {}).get("pct", 0) >= 80) if pos else None,
+        "cheap_share": share(lambda r: r.get("pbr_pos", {}).get("pct", 100) <= 20) if pos else None,
+        "history": bool(pos),
+        "stocks": sorted(rows, key=lambda r: -r["weight"]),
+    }

@@ -64,6 +64,7 @@ def main():
         print(f"     종목 재무: {'없음' if fund is None else f'{len(fund)}종목'} · "
               f"종목 수급: {'없음' if flows is None else f'{len(flows)}종목'}")
         extras = {
+            "fundamentals_all": fund,  # 전 종목 PER·PBR·EPS·BPS (내 주식 가치 진단용, 대상 밖 종목 포함)
             "investor_flows": krx.investor_flows(),
             "market_valuation": krx.index_valuation(),
             "sector_changes": krx.sector_changes(asof),
